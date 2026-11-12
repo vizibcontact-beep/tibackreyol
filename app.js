@@ -683,7 +683,7 @@ function shareGrid(th,found){
 }
 function dailyShareText(d,th,found,pts,meta){
   const dd=d.slice(8,10)+'/'+d.slice(5,7);
-  return `Ti Bac Kréyol 🌴 Défi du ${dd}\nThème : ${th.title}\n${found.length} réponse${found.length>1?'s':''} · ${pts} pts\n${shareGrid(th,found)}${meta&&meta.maxCombo>=3?`\n🔥 Combo x${meta.maxCombo}`:''}\n${location.origin}${location.pathname}#defi`;
+  return `Ti Bac Kréyol 🌴 Défi du ${dd}\nThème : ${th.title}\n${found.length} réponse${found.length>1?'s':''} · ${pts} pts\n${shareGrid(th,found)}${meta&&meta.maxCombo>=3?`\n🔥 Combo x${meta.maxCombo}`:''}\nJoue toi aussi 👉 https://jeukreyol.fr/tibac.html?utm_source=partage#defi`;
 }
 async function shareScore(txt,btn){
   if(navigator.share){try{await navigator.share({text:txt});return;}catch(e){if(e&&e.name==='AbortError')return;}}

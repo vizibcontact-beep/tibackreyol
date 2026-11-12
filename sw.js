@@ -1,5 +1,5 @@
 // Ti Bac Kréyol — service worker : ouverture rapide et jeu solo hors connexion
-const VERSION='tibac-v35';
+const VERSION='tibac-v36';
 const SHELL=[
  "./",
  "index.html",

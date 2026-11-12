@@ -845,3 +845,8 @@ addAns("Musées et lieux culturels de Martinique",["*Musée du Père Pinchon|mus
 addAns("Espèces de la mangrove",["*Crabe de palétuvier|crabe de paletuviers,crabe des paletuviers,aratus"]);
 addAlias("Produits locaux de Martinique","Banane",["banane jaune","fig jaune","bannann"]);
 addAns("Produits locaux de Martinique",["*Nougat pistache|nougat pistaches,nougat cacahuete,caramel pistache,tablette pistache"]);
+/* Signalements du 5 nov. 2026 */
+addAlias("Carnaval : personnages et costumes","Nèg gwo siwo",["gwo siwo","neg gro sirop","gros sirop"]);
+addAlias("Carnaval : personnages et costumes","Mariann Lapofig",["marianne","marianne lapofig","marianne la peau de figue","mariann"]);
+addAlias("Espèces exotiques envahissantes en Martinique","Iguane rayé",["iguane","igwann"]);
+addAlias("Espèces menacées en Martinique (Liste rouge)","Colibri à tête bleue",["colibri","kolibri"]);

@@ -96,7 +96,9 @@ function end(why){
   $('end').innerHTML=`<h2>${won?'Ou genyen ! 🎉':tie?'Égalité ! 🤝':'L\'ordinateur gagne… 😅'}</h2>
     <p style="font-size:18px">Toi <b>${S[0]}</b> · Ordinateur <b>${S[1]}</b></p>${why?`<p class="muted">${why}</p>`:''}
     <p class="muted">Niveau ${LEVELS[level].label} : ${st.w} victoire${st.w>1?'s':''}, ${st.l} défaite${st.l>1?'s':''}${st.t?`, ${st.t} égalité${st.t>1?'s':''}`:''}.</p>
-    <div class="cta"><button class="btn" id="again" type="button">Rejouer</button></div>`;
+    <div class="cta"><button class="btn" id="share" type="button">Partager</button><button class="btn ghost" id="again" type="button">Rejouer</button></div>`;
+  const txt=`Wari 🌰 (niveau ${LEVELS[level].label}) — ${won?'j\'ai battu l\'ordinateur':tie?'égalité avec l\'ordinateur':'l\'ordinateur m\'a battu'} ${S[0]} à ${S[1]} ${won?'🎉':tie?'🤝':'😅'}\nTu fais mieux ?\n${location.origin}${location.pathname}`;
+  $('share').onclick=()=>JK.share(txt);
   $('again').onclick=start;
 }
 JK.header('Wari','🌰');

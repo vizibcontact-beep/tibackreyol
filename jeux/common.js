@@ -31,6 +31,10 @@ const JK={
   toast(t){const d=document.createElement('div');d.className='toast';d.setAttribute('role','status');d.textContent=t;document.body.appendChild(d);setTimeout(()=>d.remove(),2600);},
   /* Partage (téléphone) ou copie */
   async share(text,btn){
+    /* lien propre vers jeukreyol.fr, marqué pour savoir combien de visites viennent des partages */
+    let link=false;
+    text=text.replace(/https?:\/\/[^\s]+/,u=>{link=true;try{const x=new URL(u);return 'Joue toi aussi 👉 https://jeukreyol.fr'+x.pathname.replace(/\/index\.html$/,'/')+'?utm_source=partage';}catch(e){return u;}});
+    if(!link)text+='\nJoue toi aussi 👉 https://jeukreyol.fr/?utm_source=partage';
     if(navigator.share){try{await navigator.share({text});return;}catch(e){if(e&&e.name==='AbortError')return;}}
     try{await navigator.clipboard.writeText(text);JK.toast('Résultat copié : colle-le où tu veux !');}catch(e){prompt('Copie ton résultat :',text);}
   },
