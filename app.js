@@ -142,7 +142,7 @@ function copyText(txt,btn,label){
 function fallbackCopy(txt,btn){const box=document.createElement('input');box.value=txt;box.type='text';box.style.marginTop='8px';box.readOnly=true;(btn&&btn.parentNode||$app).appendChild(box);box.select();}
 
 /* ---------- Onglets ---------- */
-const TABS=[['jouer','Jouer'],['defi','Défi du jour'],['enligne','En ligne'],['amis','Amis'],['classement','Classement'],['regles','Règlement'],['compte','Connexion'],['legal','Mentions légales']];
+const TABS=[['jouer','Jouer'],['defi','Défi du jour'],['semaine','Défi de la semaine'],['enligne','En ligne'],['amis','Amis'],['classement','Classement'],['regles','Règlement'],['compte','Connexion'],['legal','Mentions légales']];
 let tab='jouer',IS_OWNER=false;
 function renderTabs(){
   const tabs=IS_OWNER?[...TABS,['admin','Admin'+(pendingReports().length?` (${pendingReports().length})`:'')]]:TABS;
@@ -151,7 +151,7 @@ function renderTabs(){
 }
 function go(t){
   cleanup();tab=t;CURRENT=null;PLAYING=false;SUMMARY=false;renderTabs();window.scrollTo(0,0);
-  ({jouer:showSetup,defi:showDaily,admin:showAdmin,enligne:showOnline,amis:showFriends,classement:showRanking,regles:showRules,compte:showAccount,legal:showLegal})[t]();
+  ({jouer:showSetup,defi:showDaily,semaine:showWeekly,admin:showAdmin,enligne:showOnline,amis:showFriends,classement:showRanking,regles:showRules,compte:showAccount,legal:showLegal})[t]();
 }
 byId('mepill').onclick=()=>go('compte');
 document.querySelectorAll('[data-go]').forEach(a=>a.onclick=e=>{e.preventDefault();go(a.dataset.go);});
@@ -268,6 +268,12 @@ function showSetup(){
     <button class="btn ghost" id="toDaily" type="button">Relever le défi du jour</button>
   </section>
   <section class="panel">
+    <h3>🎯 Défi de la semaine</h3>
+    <p class="muted">Le même thème pour tout le monde, du lundi au dimanche. 90 secondes, une seule tentative, même sans compte. Partage ton score dans tes groupes et compare !</p>
+    <button class="btn" id="toWeek" type="button">Relever le défi de la semaine</button>
+  </section>
+  ${reminderPanel()}
+  <section class="panel">
     <h3>Encore plus de jeux</h3>
     <p class="muted">Kréyol Mo (le mot créole du jour), Mo mélé, Vré ou fo, Konbat Pwovèb, Ki moun ? et Lakarté : découvre la boîte à jeux antillaise.</p>
     <a class="btn ghost" href="/">🎲 Tous les jeux Kréyol</a>
@@ -285,7 +291,7 @@ function showSetup(){
   byId('go').onclick=()=>{readNames();saveSettings();newLocalGame();};
   byId('quick').onclick=()=>{readNames();saveSettings();newLocalGame();};byId('quickd').onclick=()=>go('defi');
   byId('toOnline').onclick=()=>go('enligne');byId('toDaily').onclick=()=>go('defi');bindInstall();
-  byId('toFriends').onclick=()=>go('amis');
+  byId('toFriends').onclick=()=>go('amis');byId('toWeek').onclick=()=>go('semaine');bindReminder();
 }
 function newLocalGame(){
   const kid=!!settings.kid;
@@ -360,7 +366,7 @@ let SESSION=null,UID=null,READY=false,RECOVERY=false;
 let MEP=null,MEPLOADED=false,FRIENDSHIPS=[],MYMATCHES=[],INVITES=[],TOP=[],TOPW=[],PCACHE={},PFETCH={};
 let MYREPORTS=[],ALLREPORTS=[],MYDAILY=null,MYDAILY_LOADED=false,EARNED=null;
 let CURRENT=null,PENDING_CODE=null,AWARDING={},CELEBRATED={};
-{const h=(location.hash||'').replace('#','').toUpperCase();if(['DEFI','AMIS','REGLES','LEGAL','JOUER','ENLIGNE','CLASSEMENT','COMPTE'].includes(h)){tab=h.toLowerCase();history.replaceState(null,'',location.pathname);}else if(/^[A-Z0-9]{5}$/.test(h))PENDING_CODE=h;
+{const h=(location.hash||'').replace('#','').toUpperCase();if(['DEFI','SEMAINE','AMIS','REGLES','LEGAL','JOUER','ENLIGNE','CLASSEMENT','COMPTE'].includes(h)){tab=h.toLowerCase();history.replaceState(null,'',location.pathname);}else if(/^[A-Z0-9]{5}$/.test(h))PENDING_CODE=h;
  else{try{const k=localStorage.getItem('tibac_pending');if(k&&/^[A-Z0-9]{5}$/.test(k))PENDING_CODE=k;}catch(e){}}}
 const URLAUTH=location.hash+location.search;
 const FROM_EMAIL=/access_token=|type=signup|type=email|type=magiclink/.test(URLAUTH);
@@ -435,12 +441,13 @@ function subscribeRealtime(){
    .on('postgres_changes',{event:'*',schema:'public',table:'matches'},p=>{later('ma',async()=>{await loadMatches();await loadInvites();});const c=(p.new&&p.new.code)||(p.old&&p.old.code);if(CURRENT&&c===CURRENT)reloadCurrent();})
    .on('postgres_changes',{event:'*',schema:'public',table:'plays'},p=>{later('ma',loadMatches);const c=(p.new&&p.new.code)||(p.old&&p.old.code);if(CURRENT&&c===CURRENT)reloadCurrent();})
    .on('postgres_changes',{event:'*',schema:'public',table:'dailyscores'},()=>{later('da',async()=>{await loadMyDaily();await loadDailyList();});})
+   .on('postgres_changes',{event:'*',schema:'public',table:'weeklyscores'},()=>{later('wk',async()=>{await loadMyWeek();await loadWeekList();});})
    .on('postgres_changes',{event:'*',schema:'public',table:'extras'},()=>later('ex',loadExtras))
    .on('postgres_changes',{event:'*',schema:'public',table:'reports'},()=>later('rp',async()=>{await loadMyReports();await loadAllReports();}))
    .subscribe();
 }
 async function loadAll(){
-  await Promise.all([loadProfile(),loadFriends(),loadMatches(),loadInvites(),loadTop(),loadExtras(),loadMyReports(),loadMyDaily(),loadMySub()]);
+  await Promise.all([loadProfile(),loadFriends(),loadMatches(),loadInvites(),loadTop(),loadExtras(),loadMyReports(),loadMyDaily(),loadMySub(),loadMyWeek()]);
   touchSeen();
   IS_OWNER=false;if(UID){try{IS_OWNER=!!(await q(SB.rpc('is_admin')));}catch(e){}}
   await loadAllReports();
@@ -448,6 +455,8 @@ async function loadAll(){
 async function onSession(session){
   SESSION=session;const newUid=session?session.user.id:null;
   if(newUid!==UID){UID=newUid;MEP=null;MEPLOADED=false;MYDAILY_LOADED=false;EARNED=null;await loadAll();}
+  else if(!SUB_LOADED)await loadMySub();
+  if(UID)syncGuestWeek();
   READY=true;paintPill();renderTabs();
   if(session&&!WELCOMED&&(FROM_EMAIL||JUST_VERIFIED)){
     WELCOMED=true;JUST_VERIFIED=false;
@@ -471,12 +480,14 @@ async function onSession(session){
 })();
 
 function refreshAll(){
+  if(UID&&hasProfile())syncGuestWeek();
   if(PLAYING||CURRENT||SUMMARY)return;
   if(tab==='enligne'){if(byId('mlist'))renderMatchList();else showOnline();}
   if(tab==='amis'){if(byId('flist'))renderFriendLists();else showFriends();}
   if(tab==='classement'){if(byId('rank'))renderRank();else showRanking();}
   if(tab==='compte'){if(byId('stats'))renderStats();else if(!byId('ps')&&!byId('em'))showAccount();}
   if(tab==='defi'){if(byId('dstate'))renderDaily();else showDaily();}
+  if(tab==='semaine'){if(byId('wstate'))renderWeekly();else showWeekly();}
   if(tab==='admin'){if(byId('adm'))renderAdmin();else showAdmin();}
 }
 async function handlePending(){
@@ -670,8 +681,9 @@ function afterRound({title,t,found,pts,rej,btn,next,meta,share}){
   ${anecBlock(t)}
   ${reportBlock(t,rej)}
   <section class="panel"><h3>Toutes les réponses</h3>${answersTable(th,[{name:'Toi',found}])}</section>
+  ${reminderPanel()}
   <button class="btn wide" id="nx" type="button">${esc(btn)}</button>`;
-  bindReports();byId('nx').onclick=next;
+  bindReports();bindReminder();byId('nx').onclick=next;
   if(share)byId('shr').onclick=function(){shareScore(share,this);};
 }
 /* Partage façon Wordle : un carré par réponse trouvée, couleur selon les points */
@@ -1113,7 +1125,9 @@ function showDaily(){
   </section>
   <section class="panel proverb"><h3>Pwovèb jodi a</h3><p class="pv">${esc(pv[0])}</p><p class="muted">${esc(pv[1])}</p></section>
   <section class="panel"><h3>Classement du jour</h3><div class="plist" id="drank"></div>
-    <p class="foot">Le défi change chaque jour à minuit, heure des Antilles. Les points du défi comptent pour ton niveau.</p></section>`;
+    <p class="foot">Le défi change chaque jour à minuit, heure des Antilles. Les points du défi comptent pour ton niveau.</p></section>
+  ${reminderPanel()}`;
+  bindReminder();
   loadDailyList().then(renderDaily);
   renderDaily();
 }
@@ -1144,6 +1158,93 @@ async function playDaily(){
       try{await q(SB.from('dailyscores').update({last_pts:pts,last_found:found.length,done:true,updated_at:new Date().toISOString()}).eq('user_id',UID));
         MYDAILY={...MYDAILY,last_pts:pts,last_found:found.length,done:true};await recordRound(t,found,pts,{daily:count});}catch(e){toast(dbMsg(e));}
       afterRound({title:'Défi du jour terminé',t,found,pts,rej,meta,share,btn:'Voir le classement du jour',next:()=>go('defi')});
+    }});
+}
+
+/* =================== DÉFI DE LA SEMAINE =================== */
+/* Même thème pour tout le monde du lundi au dimanche (heure des Antilles).
+   Jouable sans compte : le score reste alors sur le téléphone, et il est envoyé
+   au classement dès que le joueur se connecte (la même semaine). */
+let WEEK_LIST=[],MYWEEK=null;
+const WEEK_DUR=90;
+function weekTheme(w){const act=activeThemes(null);return act[hashStr('semaine'+w)%act.length];}
+function localWeek(){try{const o=JSON.parse(localStorage.getItem('tibac_week')||'null');return o&&o.w===weekKey()?o:null;}catch(e){return null;}}
+function saveLocalWeek(o){try{localStorage.setItem('tibac_week',JSON.stringify(o));}catch(e){}}
+async function loadMyWeek(){MYWEEK=null;if(!SB||!UID)return;try{MYWEEK=await q(SB.from('weeklyscores').select('*').eq('user_id',UID).eq('week',weekKey()).maybeSingle());}catch(e){}}
+async function loadWeekList(){if(!SB)return;try{WEEK_LIST=await q(SB.from('weeklyscores').select('*').eq('week',weekKey()).eq('done',true).order('pts',{ascending:false}).limit(100));}catch(e){}}
+let WEEK_SYNCING=false;
+async function syncGuestWeek(){
+  const l=localWeek();if(!SB||!UID||!hasProfile()||!l||!l.done||l.sent||MYWEEK||WEEK_SYNCING)return;
+  WEEK_SYNCING=true;
+  try{const t=weekTheme(l.w),found=(l.found||[]).filter(i=>Number.isInteger(i));
+    await q(SB.from('weeklyscores').insert({user_id:UID,week:l.w,avatar:myAvatar(),pts:l.pts|0,found:found.length,done:true}));
+    saveLocalWeek({...l,sent:true});MYWEEK={user_id:UID,week:l.w,pts:l.pts|0,found:found.length,done:true};
+    await recordRound(t,found,l.pts|0);await loadWeekList();
+    toast('Ton score du défi de la semaine est entré au classement !');refreshAll();
+  }catch(e){saveLocalWeek({...l,sent:true});await loadMyWeek();} // déjà joué sur un autre téléphone
+  WEEK_SYNCING=false;
+}
+function myWeekResult(){
+  if(MYWEEK&&MYWEEK.week===weekKey())return {pts:MYWEEK.pts,found:MYWEEK.found,done:MYWEEK.done,local:false};
+  const l=localWeek();return l?{pts:l.pts,found:(l.found||[]).length,done:l.done,local:!l.sent,share:l.share}:null;
+}
+function weekShareText(th,found,pts,meta){
+  return `Ti Bac Kréyol 🌴 Défi de la semaine\nThème : ${th.title}\n${found.length} réponse${found.length>1?'s':''} · ${pts} pts\n${shareGrid(th,found)}${meta&&meta.maxCombo>=3?`\n🔥 Combo x${meta.maxCombo}`:''}\nBats mon score 👉 https://jeukreyol.fr/tibac.html?utm_source=partage&utm_campaign=semaine#semaine`;
+}
+function showWeekly(){
+  if(SB&&!READY){$app.innerHTML=`<section class="panel center pass"><p class="muted">Chargement du défi…</p></section>`;return;}
+  const w=weekKey(),th=prep(weekTheme(w));
+  const sun=new Date(w+'T12:00:00');sun.setDate(sun.getDate()+6);
+  const sunFr=sun.toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'});
+  $app.innerHTML=`
+  <section class="panel">
+    <h3>🎯 Défi de la semaine</h3>
+    <div class="theme-card"><h3 style="color:var(--gold)">Thème de la semaine</h3><h2>${esc(th.title)}</h2><p class="count">${th.answers.length} réponses · ${WEEK_DUR} secondes · 2 indices · une seule tentative</p></div>
+    <p class="muted" style="font-size:14px">Le même thème pour tout le monde jusqu'au ${esc(sunFr)} minuit (heure des Antilles). Partage ton score dans tes groupes et compare !</p>
+    <div id="wstate"></div>
+  </section>
+  ${reminderPanel()}
+  <section class="panel"><h3>Classement de la semaine</h3><div class="plist" id="wrank"></div>
+    <p class="foot">Nouveau thème chaque lundi à minuit, heure des Antilles. Les points du défi comptent pour ton niveau.</p></section>`;
+  bindReminder();
+  loadWeekList().then(renderWeekly);
+  renderWeekly();
+}
+function renderWeekly(){
+  const st=byId('wstate');if(!st)return;
+  const r=myWeekResult(),guest=!(SESSION&&hasProfile());
+  if(!r){st.innerHTML=`<button class="btn wide" id="wplay" type="button">Relever le défi</button>${guest?`<p class="foot" style="text-align:left">Sans compte, ton score reste sur ce téléphone. <a href="#compte" id="wacc">Crée un compte gratuit</a> pour entrer au classement (avant ou après avoir joué).</p>`:''}`;
+    byId('wplay').onclick=playWeekly;}
+  else if(!r.done)st.innerHTML=`<p class="muted">Tu as commencé le défi de la semaine sans le terminer. Nouveau thème lundi !</p>`;
+  else{const sh=r.share||`Ti Bac Kréyol 🌴 Défi de la semaine\nThème : ${prep(weekTheme(weekKey())).title}\n${r.found} réponses · ${r.pts} pts\nBats mon score 👉 https://jeukreyol.fr/tibac.html?utm_source=partage&utm_campaign=semaine#semaine`;
+    st.innerHTML=`<div class="scoreline"><div class="sc"><span class="n">Ton score de la semaine</span><span class="v">${r.pts}</span><span class="d">${r.found} réponses</span></div></div>
+    <div class="row"><button class="btn" id="wshare" type="button">Partager mon score</button>${guest?`<button class="btn ghost" id="wacc2" type="button">Entrer au classement</button>`:''}</div>
+    ${guest?'<p class="foot" style="text-align:left">Crée ton compte gratuit : ton score de la semaine sera ajouté au classement.</p>':''}`;
+    byId('wshare').onclick=function(){shareScore(sh,this);};
+    const a2=byId('wacc2');if(a2)a2.onclick=()=>go('compte');}
+  const a=byId('wacc');if(a)a.onclick=e=>{e.preventDefault();go('compte');};
+  const el=byId('wrank');if(!el)return;
+  el.innerHTML=WEEK_LIST.length?WEEK_LIST.map((x,i)=>{const p=player(x.user_id)||{pseudo:'…',avatar:x.avatar,xp:0};
+    return `<div class="prow ${x.user_id===UID?'me':''}"><span class="rk">${i+1}</span>${avatar(p.avatar||x.avatar,40)}<div class="nm"><b>${esc(p.pseudo||'Joueur')}${x.user_id===UID?' (toi)':''}</b><small>${x.found} réponses</small></div><span class="xp">${x.pts}</span></div>`;}).join('')
+    :'<p class="empty">Personne n\'est encore au classement cette semaine. À toi de lancer le défi !</p>';
+}
+async function playWeekly(){
+  const w=weekKey(),t=weekTheme(w),th=prep(t);
+  if(myWeekResult()){renderWeekly();return;}
+  const online=!!(SB&&UID&&hasProfile());
+  saveLocalWeek({w,pts:0,found:[],done:false,sent:online});
+  if(online){try{await q(SB.from('weeklyscores').insert({user_id:UID,week:w,avatar:myAvatar(),pts:0,found:0,done:false}));MYWEEK={user_id:UID,week:w,pts:0,found:0,done:false};}
+    catch(e){$app.innerHTML=`<section class="panel"><p class="bad">${esc(dbMsg(e))}</p></section>`;return;}}
+  playRound({who:online?myPseudo():'Toi',label:'Défi de la semaine',th,dur:WEEK_DUR,jokers:{time:0,hint:2},score:0,
+    onFinish:async(found,pts,rej,meta)=>{
+      const share=weekShareText(th,found,pts,meta);
+      saveLocalWeek({w,pts,found,done:true,sent:online,share});
+      if(online){
+        $app.innerHTML=`<section class="panel center pass"><h3>Défi terminé</h3><p class="big">+${pts}</p><p class="muted">Enregistrement…</p></section>`;
+        try{await q(SB.from('weeklyscores').update({pts,found:found.length,done:true,updated_at:new Date().toISOString()}).eq('user_id',UID).eq('week',w));
+          MYWEEK={...MYWEEK,pts,found:found.length,done:true};await recordRound(t,found,pts);}catch(e){toast(dbMsg(e));}
+      }
+      afterRound({title:'Défi de la semaine terminé',t,found,pts,rej,meta,share,btn:online?'Voir le classement de la semaine':'Voir le défi de la semaine',next:()=>go('semaine')});
     }});
 }
 
@@ -1238,19 +1339,42 @@ const PUSH_OK=('serviceWorker' in navigator)&&('PushManager' in window)&&('Notif
 let MYSUB=null;
 function b64ToBytes(b){const p='='.repeat((4-b.length%4)%4);const s=atob((b+p).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from([...s].map(c=>c.charCodeAt(0)));}
 async function currentPush(){if(!PUSH_OK)return null;try{const reg=await navigator.serviceWorker.ready;return await reg.pushManager.getSubscription();}catch(e){return null;}}
-async function loadMySub(){MYSUB=null;const sub=await currentPush();if(!sub||!UID)return;
-  try{MYSUB=await q(SB.from('push_subs').select('daily,invites').eq('endpoint',sub.endpoint).maybeSingle());}catch(e){}}
+const REMIND_KEY='tibac_rappel';let SUB_LOADED=false;
+function remindFlag(v){try{if(v===undefined)return localStorage.getItem(REMIND_KEY)==='1';if(v)localStorage.setItem(REMIND_KEY,'1');else localStorage.removeItem(REMIND_KEY);}catch(e){}return false;}
+function myTz(){try{return Intl.DateTimeFormat().resolvedOptions().timeZone||'';}catch(e){return '';}}
+async function savePush(sub,daily,invites){const j=sub.toJSON();
+  await q(SB.rpc('save_push',{p_endpoint:j.endpoint,p_p256dh:j.keys.p256dh,p_auth:j.keys.auth,p_tz:myTz(),p_daily:daily,p_invites:invites}));}
+async function loadMySub(){MYSUB=null;SUB_LOADED=true;const sub=await currentPush();if(!sub||!SB)return;
+  if(UID){try{MYSUB=await q(SB.from('push_subs').select('daily,invites').eq('endpoint',sub.endpoint).maybeSingle());}catch(e){}
+    // rappel activé avant la connexion : on le rattache au compte
+    if(!MYSUB&&remindFlag()){try{await savePush(sub,true,true);MYSUB={daily:true,invites:true};}catch(e){}}}
+  else if(remindFlag())MYSUB={daily:true,invites:false,guest:true};}
 async function enablePush(daily,invites){
   if(Notification.permission==='denied')throw new Error('refus');
   const perm=await Notification.requestPermission();if(perm!=='granted')throw new Error('refus');
   const reg=await navigator.serviceWorker.ready;
   let sub=await reg.pushManager.getSubscription();
   if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64ToBytes(VAPID_PUBLIC)});
-  const j=sub.toJSON();
-  await q(SB.rpc('save_push_sub',{p_endpoint:j.endpoint,p_p256dh:j.keys.p256dh,p_auth:j.keys.auth,p_daily:daily,p_invites:invites}));
-  MYSUB={daily,invites};
+  await savePush(sub,daily,invites);
+  MYSUB={daily,invites,guest:!UID};remindFlag(true);
 }
-async function disablePush(){const sub=await currentPush();if(sub){try{await q(SB.from('push_subs').delete().eq('endpoint',sub.endpoint));}catch(e){}try{await sub.unsubscribe();}catch(e){}}MYSUB=null;}
+async function disablePush(){const sub=await currentPush();if(sub){try{await q(SB.rpc('drop_push',{p_endpoint:sub.endpoint}));}catch(e){}try{await sub.unsubscribe();}catch(e){}}MYSUB=null;remindFlag(false);}
+/* Petit encart « Rappel à 18 h » : pour tout le monde, avec ou sans compte */
+function reminderPanel(){
+  if(!SB)return '';
+  if(!PUSH_OK){const ios=/iphone|ipad|ipod/i.test(navigator.userAgent);
+    return ios&&!isStandalone()?'<section class="panel"><h3>🔔 Rappel à 18 h</h3><p class="muted" style="font-size:14px">Sur iPhone, ajoute d\'abord le jeu à l\'écran d\'accueil (Partager → « Sur l\'écran d\'accueil »), puis ouvre-le depuis l\'icône pour recevoir un rappel chaque soir à 18 h.</p></section>':'';}
+  if(Notification.permission==='denied')return '';
+  if(MYSUB&&MYSUB.daily)return `<p class="foot" style="text-align:left" id="rbox">🔔 Rappel chaque soir à 18 h activé sur ce téléphone. <button class="linkbtn" id="roff" type="button">Arrêter</button></p>`;
+  if(MYSUB)return '';
+  return `<section class="panel" id="rbox"><h3>🔔 Rappel à 18 h</h3><p class="muted" style="font-size:14px">Chaque soir à 18 h (à ton heure), un petit rappel pour le défi du jour et le défi de la semaine. Gratuit, sans compte, et tu peux l'arrêter quand tu veux.</p><div class="row"><button class="btn" id="ron" type="button">Me rappeler à 18 h</button><span id="rmsg" class="muted" aria-live="polite"></span></div></section>`;
+}
+function bindReminder(){
+  const on=byId('ron');if(on)on.onclick=async function(){this.disabled=true;const m=byId('rmsg');if(m)m.textContent='Activation…';
+    try{await enablePush(true,true);const b=byId('rbox');if(b)b.outerHTML=reminderPanel();bindReminder();toast('C\'est noté : rappel chaque soir à 18 h.');}
+    catch(e){this.disabled=false;if(m)m.textContent=e&&e.message==='refus'?'Autorisation refusée par le téléphone.':'Activation impossible pour l\'instant.';}};
+  const off=byId('roff');if(off)off.onclick=async function(){this.disabled=true;await disablePush();const b=byId('rbox');if(b)b.outerHTML=reminderPanel();bindReminder();toast('Rappel arrêté.');};
+}
 function notify(body){if(!SB||!SESSION)return;SB.functions.invoke('notify',{body}).catch(()=>{});}
 function pushPanel(){
   if(!hasProfile())return '';
@@ -1258,8 +1382,8 @@ function pushPanel(){
   let inner;
   if(!PUSH_OK)inner=ios&&!isStandalone()?'<p class="muted" style="font-size:14px">Sur iPhone, installe d\'abord le jeu sur l\'écran d\'accueil (Partager → « Sur l\'écran d\'accueil »), puis ouvre-le depuis l\'icône pour activer les notifications.</p>':'<p class="muted" style="font-size:14px">Ce navigateur ne permet pas les notifications. Essaie avec Chrome, ou installe le jeu sur l\'écran d\'accueil.</p>';
   else if(Notification.permission==='denied')inner='<p class="muted" style="font-size:14px">Les notifications sont bloquées pour ce site. Autorise-les dans les réglages du navigateur ou du téléphone, puis reviens ici.</p>';
-  else if(!MYSUB)inner=`<p class="muted" style="font-size:14px">Reçois un rappel quand ton défi du jour t'attend (vers 17 h 30 si tu ne l'as pas encore joué), et une alerte quand un ami t'invite à une partie ou t'envoie une demande.</p><div class="row"><button class="btn" id="pon" type="button">Activer les notifications</button><span id="pmsg" aria-live="polite"></span></div>`;
-  else inner=`<label class="chk"><input type="checkbox" id="pdaily" ${MYSUB.daily?'checked':''}> Rappel du défi du jour</label>
+  else if(!MYSUB)inner=`<p class="muted" style="font-size:14px">Reçois un rappel à 18 h (à ton heure) si tu n'as pas encore joué le défi du jour ou celui de la semaine, et une alerte quand un ami t'invite à une partie ou t'envoie une demande.</p><div class="row"><button class="btn" id="pon" type="button">Activer les notifications</button><span id="pmsg" aria-live="polite"></span></div>`;
+  else inner=`<label class="chk"><input type="checkbox" id="pdaily" ${MYSUB.daily?'checked':''}> Rappel de 18 h (défi du jour et de la semaine)</label>
     <label class="chk"><input type="checkbox" id="pinv" ${MYSUB.invites?'checked':''}> Invitations et demandes d'amis</label>
     <div class="row"><button class="btn ghost sm" id="ptest" type="button">M'envoyer un essai</button><button class="btn ghost sm" id="poff" type="button">Désactiver sur ce téléphone</button><span id="pmsg" aria-live="polite"></span></div>`;
   return `<section class="panel"><h3>Notifications sur ce téléphone</h3>${inner}</section>`;
@@ -1384,7 +1508,8 @@ function showRules(){
   <section><span class="art">ARTICLE 7</span><h4>Fin de partie et égalité</h4><p>Les joueurs sont classés selon leur total de points à l'issue des ${ROUNDS} manches. En cas d'égalité de points, le joueur qui a trouvé le plus de réponses passe devant. Si l'égalité persiste, les joueurs partagent la même place. Bonus de classement : ${XP_WIN} points pour le vainqueur, ${XP_TIE} points en cas de première place partagée, ${XP_PLAY} points pour les autres participants.</p></section>
   <section><span class="art">ARTICLE 8</span><h4>Profil, pseudo et amis</h4><ul><li>Pour jouer en ligne, chaque joueur crée un compte gratuit (adresse e-mail et mot de passe), puis un profil avec un pseudo unique et un personnage des contes créoles.</li><li>Le pseudo doit rester correct : pas d'insulte, pas d'usurpation d'identité. L'éditeur peut modifier ou supprimer un pseudo inapproprié.</li><li>On ajoute un ami en saisissant son pseudo. L'amitié est confirmée quand l'autre joueur accepte la demande.</li></ul></section>
   <section><span class="art">ARTICLE 9</span><h4>Classement et niveaux</h4><ul><li>Seules les parties en ligne et le défi du jour comptent pour le classement.</li><li>Points de classement : tous les points marqués en ligne, plus ${XP_WIN} points par victoire, ${XP_TIE} par match nul et ${XP_PLAY} par défaite.</li><li>Trois classements : entre amis, de la semaine et mondial (tous les joueurs). Le classement de la semaine compte les points marqués depuis le lundi ; il repart de zéro chaque lundi à minuit, heure des Antilles.</li><li>Niveaux : ${LEVELS.map(([m,n])=>`${n} (${m})`).join(', ')}.</li></ul></section>
-  <section><span class="art">ARTICLE 10</span><h4>Défi du jour</h4><ul><li>Chaque jour, un thème est tiré au sort et proposé à tous les joueurs. Il change à minuit, heure des Antilles.</li><li>Une seule tentative par jour, de 60 secondes, avec un indice. Une tentative commencée compte, même si elle n'est pas terminée.</li><li>Un classement du jour réunit tous les participants. Les points du défi s'ajoutent aux points de classement.</li><li>À la fin du défi, le bouton « Partager mon score » prépare un message à envoyer à ses proches, sans dévoiler les réponses : un carré vert par réponse à 1 point, jaune à 2 points, violet à 3 points.</li><li>Les joueurs qui ont activé les notifications reçoivent un rappel vers 17 h 30 s'ils n'ont pas encore joué le défi du jour.</li></ul></section>
+  <section><span class="art">ARTICLE 10</span><h4>Défi du jour</h4><ul><li>Chaque jour, un thème est tiré au sort et proposé à tous les joueurs. Il change à minuit, heure des Antilles.</li><li>Une seule tentative par jour, de 60 secondes, avec un indice. Une tentative commencée compte, même si elle n'est pas terminée.</li><li>Un classement du jour réunit tous les participants. Les points du défi s'ajoutent aux points de classement.</li><li>À la fin du défi, le bouton « Partager mon score » prépare un message à envoyer à ses proches, sans dévoiler les réponses : un carré vert par réponse à 1 point, jaune à 2 points, violet à 3 points.</li><li>Les joueurs qui ont activé le rappel reçoivent une notification à 18 h, à l'heure de leur téléphone, s'ils n'ont pas encore joué le défi du jour ou le défi de la semaine. Le rappel peut s'activer sans compte.</li></ul></section>
+  <section><span class="art">ARTICLE 10 bis</span><h4>Défi de la semaine</h4><ul><li>Un thème tiré au sort chaque lundi à minuit (heure des Antilles), le même pour tous jusqu'au dimanche.</li><li>Une seule tentative de 90 secondes, avec 2 indices. Une tentative commencée compte.</li><li>On peut jouer sans compte : le score reste alors sur le téléphone et rejoint le classement de la semaine si le joueur crée son compte ou se connecte avant la fin de la semaine.</li><li>Les points du défi s'ajoutent aux points de classement.</li></ul></section>
   <section><span class="art">ARTICLE 11</span><h4>Badges</h4><p>Des badges récompensent certains exploits : ${BADGES.map(b=>`${esc(b.n)} (${esc(b.d.toLowerCase())})`).join(', ')}.</p></section>
   <section><span class="art">ARTICLE 12</span><h4>Fair-play</h4><ul><li>Les recherches sur internet, les livres et l'aide d'une autre personne sont interdits pendant une manche.</li><li>En ligne, une manche commencée est comptée même si le joueur quitte la page.</li><li>Le thème d'une manche en ligne reste caché tant que le joueur ne l'a pas jouée.</li></ul></section>
   <section><span class="art">ARTICLE 13</span><h4>Signaler une réponse</h4><p>Les listes de réponses peuvent contenir des oublis ou des erreurs. À la fin de chaque manche, le joueur peut signaler une réponse refusée qu'il pense correcte. L'éditrice examine chaque signalement et décide de l'ajouter ou non, avec le nombre de points qu'elle juge juste. Une réponse ajoutée est acceptée dans les parties suivantes ; les résultats déjà enregistrés ne sont pas modifiés.</p></section>

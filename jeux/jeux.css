@@ -201,3 +201,9 @@ h1.jk-title{font-weight:400}
 .sr-only{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 .jk-install{flex-wrap:wrap}.jk-install p{flex:1 1 210px}
 .gt .mascot{position:absolute;top:9%;left:50%;transform:translateX(-50%);width:60%;aspect-ratio:1;border-radius:50%;background:#fff;padding:4px;box-shadow:0 3px 0 rgba(0,0,0,.14)}.gt .mascot img{width:100%;height:100%;border-radius:50%;object-fit:cover;transform:scale(1.22);clip-path:circle(41%)}
+/* Portail : défi de la semaine et rappel de 18 h */
+.pt-week{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:12px 14px;display:flex;gap:12px;align-items:center;text-decoration:none;color:var(--ink)}
+.pt-week p{margin:0;flex:1;font-size:14px;line-height:1.35}.pt-week b{color:var(--gold);display:block;font-size:15px}
+.pt-week .go{font-size:26px;color:var(--gold);line-height:1}
+.pt-rmd{margin:8px 0 0;font-size:13.5px;color:var(--mute);text-align:center}
+.pt-rmd .btn{width:100%}

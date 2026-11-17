@@ -1,5 +1,8 @@
 // Ti Bac Kréyol — envoi des notifications sur le téléphone (Web Push)
-//  kind = "daily"  : rappel du défi du jour (appelé par la tâche planifiée, clé secrète obligatoire)
+//  kind = "daily"  : rappel de 18 h (appelé toutes les heures par la tâche planifiée, clé secrète obligatoire).
+//                   N'écrit qu'aux téléphones où il est 18 h (fuseau enregistré avec l'abonnement),
+//                   avec ou sans compte. Les inscrits qui ont déjà joué le défi du jour et celui
+//                   de la semaine ne reçoivent rien.
 //  kind = "invite" : invitation à une partie (appelé par le créateur de la partie)
 //  kind = "friend" : demande d'ami (appelé par l'auteur de la demande)
 //  kind = "joined" : un adversaire au hasard a rejoint la partie (appelé par celui qui la rejoint)
@@ -35,12 +38,42 @@ Deno.serve(async (req) => {
 
   if (kind === "daily") {
     if (!S.cron_secret || req.headers.get("x-cron-secret") !== S.cron_secret) return json({ error: "interdit" }, 403);
-    const today = new Date(Date.now() - 4 * 3600e3).toISOString().slice(0, 10); // heure des Antilles
-    const { data: done } = await sb.from("dailyscores").select("user_id").eq("last", today);
-    const played = new Set((done || []).map((d) => d.user_id));
+    const hour = Number.isInteger(body.hour) ? body.hour : 18;
+    const now = new Date();
+    const localHour = (tz: string) => {
+      try {
+        return Number(new Intl.DateTimeFormat("en-GB", { timeZone: tz || "America/Martinique", hour: "2-digit", hourCycle: "h23" }).format(now));
+      } catch { return -1; }
+    };
     const { data } = await sb.from("push_subs").select("*").eq("daily", true);
-    subs = (data || []).filter((s) => !played.has(s.user_id));
-    payload = { title: "Ti Bac Kréyol 🌴", body: "Ton défi du jour t'attend ! Un nouveau thème, 60 secondes.", url: "./#defi", tag: "defi" };
+    const due = (data || []).filter((s) => localHour(s.tz) === hour);
+    if (!due.length) return json({ sent: 0, removed: 0, targets: 0 });
+    // Jour et semaine du défi : heure des Antilles, comme dans le jeu
+    const ant = new Date(now.getTime() - 4 * 3600e3);
+    const today = ant.toISOString().slice(0, 10);
+    const monday = new Date(ant);
+    monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7));
+    const week = monday.toISOString().slice(0, 10);
+    const ids = [...new Set(due.map((s) => s.user_id).filter(Boolean))];
+    let playedDay = new Set<string>(), playedWeek = new Set<string>();
+    if (ids.length) {
+      const { data: d } = await sb.from("dailyscores").select("user_id").eq("last", today).in("user_id", ids);
+      const { data: w } = await sb.from("weeklyscores").select("user_id").eq("week", week).in("user_id", ids);
+      playedDay = new Set((d || []).map((x) => x.user_id));
+      playedWeek = new Set((w || []).map((x) => x.user_id));
+    }
+    const T = "Ti Bac Kréyol 🌴";
+    for (const s of due) {
+      if (!s.user_id) {
+        s._p = { title: T, body: "C'est l'heure du Ti Bac ! Le défi de la semaine t'attend : 90 secondes pour tester ta culture créole.", url: "tibac.html#semaine", tag: "rappel" };
+      } else if (!playedDay.has(s.user_id)) {
+        s._p = { title: T, body: "Ton défi du jour t'attend ! Un nouveau thème, 60 secondes.", url: "tibac.html#defi", tag: "rappel" };
+      } else if (!playedWeek.has(s.user_id)) {
+        s._p = { title: T, body: "Tu n'as pas encore joué le défi de la semaine. Viens battre le score de tes amis !", url: "tibac.html#semaine", tag: "rappel" };
+      } else continue;
+      subs.push(s);
+    }
+    payload = { title: T, body: "", url: "tibac.html", tag: "rappel" };
   } else {
     const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
     const { data: u } = await sb.auth.getUser(token);
@@ -89,8 +122,8 @@ Deno.serve(async (req) => {
     try {
       await webpush.sendNotification(
         { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
-        JSON.stringify(payload),
-        { TTL: 6 * 3600, urgency: "normal" },
+        JSON.stringify(s._p || payload),
+        { TTL: (kind === "daily" ? 2 : 6) * 3600, urgency: "normal" },
       );
       sent++;
     } catch (e: any) {

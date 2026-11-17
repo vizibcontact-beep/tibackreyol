@@ -47,8 +47,38 @@ async function renderMe(){
     <small>${L.next?`Encore ${L.left} points pour devenir ${JK.esc(L.next)}`:'Tu as atteint le plus haut niveau !'}</small></div>
     <div class="fire"><div aria-hidden="true">🔥</div>${sk} j<span class="sr-only"> de série</span></div></a>`;
 }
+/* Rappel de 18 h (à l'heure du téléphone), avec ou sans compte */
+const PT_VAPID='BFBJao_wWea2059-JIdFbfR3mLqWs6RxtHtEdG4PohThMNJ8PYSWphBbFyRzLHT0QEd2jJ1TKRujuXks099aHgo';
+function ptFlag(v){try{if(v===undefined)return localStorage.getItem('tibac_rappel')==='1';localStorage.setItem('tibac_rappel','1');}catch(e){}return false;}
+function ptKey(b){const p='='.repeat((4-b.length%4)%4);const s=atob((b+p).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from([...s].map(c=>c.charCodeAt(0)));}
+const ptReg=()=>Promise.race([navigator.serviceWorker.ready,new Promise((_,ko)=>setTimeout(()=>ko(new Error('sw')),5000))]);
+async function renderRemind(){
+  const el=document.getElementById('rmd');if(!el)return;
+  const ok=('serviceWorker' in navigator)&&('PushManager' in window)&&('Notification' in window);
+  let standalone=false;try{standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;}catch(e){}
+  if(!ok){if(/iphone|ipad|ipod/i.test(navigator.userAgent)&&!standalone)el.textContent='🔔 Sur iPhone, ajoute Jeu Kréyol à l\'écran d\'accueil pour recevoir un rappel chaque soir à 18 h.';return;}
+  if(Notification.permission==='denied')return;
+  let sub=null;try{sub=await (await ptReg()).pushManager.getSubscription();}catch(e){return;}
+  if(sub&&ptFlag()){el.textContent='🔔 Rappel chaque soir à 18 h activé sur ce téléphone.';return;}
+  el.innerHTML='<button class="btn ghost sm" id="rmdon" type="button">🔔 Me rappeler de jouer chaque soir à 18 h</button>';
+  document.getElementById('rmdon').onclick=async function(){
+    this.disabled=true;this.textContent='Activation…';
+    try{
+      if(await Notification.requestPermission()!=='granted')throw new Error('refus');
+      const reg=await ptReg();
+      const s=(await reg.pushManager.getSubscription())||(await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:ptKey(PT_VAPID)}));
+      const sb=await JK.sb();if(!sb)throw new Error('sb');
+      let tz='';try{tz=Intl.DateTimeFormat().resolvedOptions().timeZone||'';}catch(e){}
+      const j=s.toJSON();
+      const {error}=await sb.rpc('save_push',{p_endpoint:j.endpoint,p_p256dh:j.keys.p256dh,p_auth:j.keys.auth,p_tz:tz,p_daily:true,p_invites:true});
+      if(error)throw error;
+      ptFlag(true);el.textContent='✅ C\'est noté : rappel chaque soir à 18 h. Tu peux l\'arrêter dans Ti Bac.';
+    }catch(e){this.disabled=false;this.textContent=e&&e.message==='refus'?'Autorisation refusée par le téléphone':'🔔 Réessayer d\'activer le rappel de 18 h';}
+  };
+}
 document.body.classList.add('has-nav');
 renderGrid();
 renderMe();
+renderRemind();
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)renderGrid();});
 setTimeout(()=>{if(JK.consent())JK.installBar();JK.audienceBar();},800);

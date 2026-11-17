@@ -229,3 +229,4 @@ a.btn{display:inline-block;text-decoration:none;text-align:center}
 .cta .btn{flex:1 1 180px}
 .hp{position:absolute!important;left:-9999px!important;width:1px;height:1px;overflow:hidden}
 input[aria-invalid=true]{border-color:#FF8A7E!important}
+.linkbtn{background:none;border:0;padding:0;color:var(--gold);font:inherit;text-decoration:underline;cursor:pointer}
