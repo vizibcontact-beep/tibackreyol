@@ -436,7 +436,7 @@ function subscribeRealtime(){
    .on('postgres_changes',{event:'*',schema:'public',table:'friendships'},()=>later('fr',loadFriends))
    .on('postgres_changes',{event:'*',schema:'public',table:'matches'},p=>{later('ma',async()=>{await loadMatches();await loadInvites();});const c=(p.new&&p.new.code)||(p.old&&p.old.code);if(CURRENT&&c===CURRENT)reloadCurrent();})
    .on('postgres_changes',{event:'*',schema:'public',table:'plays'},p=>{later('ma',loadMatches);const c=(p.new&&p.new.code)||(p.old&&p.old.code);if(CURRENT&&c===CURRENT)reloadCurrent();})
-   .on('postgres_changes',{event:'*',schema:'public',table:'dailyscores'},()=>{later('da',async()=>{await loadMyDaily();await loadDailyList();});})
+   .on('postgres_changes',{event:'*',schema:'public',table:'dailyscores'},()=>{later('da',async()=>{await loadMyDaily();await loadClass();});})
    .on('postgres_changes',{event:'*',schema:'public',table:'extras'},()=>later('ex',loadExtras))
    .on('postgres_changes',{event:'*',schema:'public',table:'reports'},()=>later('rp',async()=>{await loadMyReports();await loadAllReports();}))
    .subscribe();
@@ -663,12 +663,13 @@ async function recordRound(t,found,pts,more){
   await q(SB.from('profiles').update(upd).eq('id',UID));
   MEP={...MEP,...upd};checkBadges();
 }
-function afterRound({title,t,found,pts,rej,btn,next,meta,share}){
+function afterRound({title,t,found,pts,rej,btn,next,meta,share,extra}){
   cleanup();SUMMARY=true;window.scrollTo(0,0);
   const th=prep(t),bn=(meta&&meta.bonus)||0,mc=(meta&&meta.maxCombo)||0;
   $app.innerHTML=`
   <section class="panel center pass"><h3>${esc(title)}</h3><p class="big">+${pts}</p><p class="muted">${esc(th.title)} · ${found.length} / ${th.answers.length} réponses${bn?` · dont bonus combo +${bn}`:''}${mc>=3?` · meilleure série x${mc}`:''}</p>
     ${share?`<button class="btn" id="shr" type="button">Partager mon score</button>`:''}</section>
+  ${extra||''}
   ${anecBlock(t)}
   ${reportBlock(t,rej)}
   <section class="panel"><h3>Toutes les réponses</h3>${answersTable(th,[{name:'Toi',found}])}</section>
@@ -683,9 +684,9 @@ function shareGrid(th,found){
   if(cells.length>30)rows[rows.length-1]+=` +${cells.length-30}`;
   return rows.join('\n')||'⬜';
 }
-function dailyShareText(d,th,found,pts,meta){
+function dailyShareText(d,th,found,pts,meta,streak,com){
   const dd=d.slice(8,10)+'/'+d.slice(5,7);
-  return `Ti Bac Kréyol 🌴 Défi du ${dd}\nThème : ${th.title}\n${found.length} réponse${found.length>1?'s':''} · ${pts} pts\n${shareGrid(th,found)}${meta&&meta.maxCombo>=3?`\n🔥 Combo x${meta.maxCombo}`:''}\nJoue toi aussi 👉 https://jeukreyol.fr/tibac.html?utm_source=partage#defi`;
+  return `Ti Bac Kréyol 🌴 Défi du ${dd}\nThème : ${th.title}\n${found.length} réponse${found.length>1?'s':''} · ${pts} pts\n${shareGrid(th,found)}${streak>1?`\n🔥 ${streak} jours d'affilée`:''}${com?`\n📍 Je joue pour ${com.commune} ${TFLAG[com.terr]||''}`:''}\nFais gagner ta commune 👉 https://jeukreyol.fr/tibac.html?utm_source=partage#defi`;
 }
 async function shareScore(txt,btn){
   if(navigator.share){try{await navigator.share({text:txt});return;}catch(e){if(e&&e.name==='AbortError')return;}}
@@ -1097,55 +1098,147 @@ function pendingReports(){
 }
 
 /* =================== DÉFI DU JOUR =================== */
-let DAILY_LIST=[];
-async function loadDailyList(){
-  if(!SB)return;
-  try{DAILY_LIST=await q(SB.from('dailyscores').select('*').eq('last',todayKey()).eq('done',true).order('last_pts',{ascending:false}).limit(100));}catch(e){}
-}
+/* ---------- Défi du jour pour tous : pseudo + commune, série de jours, classements ---------- */
+const COMMUNES={"MQ": ["Ajoupa-Bouillon", "Les Anses-d'Arlet", "Basse-Pointe", "Bellefontaine", "Le Carbet", "Case-Pilote", "Le Diamant", "Ducos", "Fonds-Saint-Denis", "Fort-de-France", "Le François", "Grand'Rivière", "Gros-Morne", "Le Lamentin", "Le Lorrain", "Macouba", "Le Marigot", "Le Marin", "Le Morne-Rouge", "Le Morne-Vert", "Le Prêcheur", "Rivière-Pilote", "Rivière-Salée", "Le Robert", "Saint-Esprit", "Saint-Joseph", "Saint-Pierre", "Sainte-Anne", "Sainte-Luce", "Sainte-Marie", "Schœlcher", "La Trinité", "Les Trois-Îlets", "Le Vauclin"], "GP": ["Les Abymes", "Anse-Bertrand", "Baie-Mahault", "Baillif", "Basse-Terre", "Bouillante", "Capesterre-Belle-Eau", "Capesterre-de-Marie-Galante", "Deshaies", "La Désirade", "Gourbeyre", "Le Gosier", "Goyave", "Grand-Bourg", "Lamentin", "Morne-à-l'Eau", "Le Moule", "Petit-Bourg", "Petit-Canal", "Pointe-à-Pitre", "Pointe-Noire", "Port-Louis", "Saint-Claude", "Saint-François", "Saint-Louis", "Sainte-Anne", "Sainte-Rose", "Terre-de-Bas", "Terre-de-Haut", "Trois-Rivières", "Vieux-Fort", "Vieux-Habitants"], "GF": ["Apatou", "Awala-Yalimapo", "Camopi", "Cayenne", "Grand-Santi", "Iracoubo", "Kourou", "Macouria", "Mana", "Maripasoula", "Matoury", "Montsinéry-Tonnegrande", "Ouanary", "Papaïchton", "Régina", "Rémire-Montjoly", "Roura", "Saint-Élie", "Saint-Georges", "Saint-Laurent-du-Maroni", "Saül", "Sinnamary"], "SM": ["Saint-Martin"], "SB": ["Saint-Barthélemy"], "DI": ["Hexagone", "Ailleurs dans le monde"]};
+const TERR_DEFI=[['MQ','Martinique'],['GP','Guadeloupe'],['GF','Guyane'],['SM','Saint-Martin'],['SB','Saint-Barthélemy'],['DI','Diaspora']];
+const TD_NAME=Object.fromEntries(TERR_DEFI);
+const TFLAG={MQ:'🇲🇶',GP:'🇬🇵',GF:'🇬🇫',SM:'🇲🇫',SB:'🇧🇱',DI:'✈️'};
+function lsGet(k,d){try{const v=JSON.parse(localStorage.getItem(k));return v==null?d:v;}catch(e){return d;}}
+function lsSet(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}
+function deviceId(){let d=lsGet('tibac_device',null);if(!d){d=(self.crypto&&crypto.randomUUID)?crypto.randomUUID():(Date.now().toString(36)+Math.random().toString(36).slice(2)+Math.random().toString(36).slice(2));lsSet('tibac_device',d);}return d;}
+let DEFI_ME=lsGet('tibac_defi_me',{}),DEFI_LOC=lsGet('tibac_defi_loc',{}),CLASS=null,DMODE='joueurs',DPER='jour';
+function dayBefore(d){const x=new Date(d+'T12:00:00Z');x.setUTCDate(x.getUTCDate()-1);return x.toISOString().slice(0,10);}
+function streakInfo(){const s=lsGet('tibac_streak',{}),d=todayKey();const alive=s.last===d||s.last===dayBefore(d);return {n:alive?(s.n||0):0,best:s.best||0,today:s.last===d};}
+function bumpStreak(){const s=lsGet('tibac_streak',{}),d=todayKey();if(s.last===d)return s;
+  s.n=s.last===dayBefore(d)?(s.n||0)+1:1;s.last=d;s.best=Math.max(s.best||0,s.n);lsSet('tibac_streak',s);return s;}
+function dayPlayed(d){return (DEFI_LOC.d===d&&DEFI_LOC.started)||(MYDAILY&&MYDAILY.last===d);}
+function dayDone(d){return (DEFI_LOC.d===d&&DEFI_LOC.done)||(MYDAILY&&MYDAILY.last===d&&MYDAILY.done);}
+function myCommune(){return DEFI_ME.terr&&DEFI_ME.commune&&(COMMUNES[DEFI_ME.terr]||[]).includes(DEFI_ME.commune)?DEFI_ME:null;}
+function communeLabel(c){return c?`${c.commune} ${TFLAG[c.terr]||''}`:'';}
+async function loadClass(){if(!SB)return;try{CLASS=await q(SB.rpc('classement_defi',{p_device:deviceId()}));}catch(e){}}
+function streakLine(){const st=streakInfo(),d=todayKey();
+  if(st.n>=1&&st.today)return `<p class="streak">🔥 <b>${st.n} jour${st.n>1?'s':''}</b> d'affilée${st.best>st.n?` · record : ${st.best}`:''}</p>`;
+  if(st.n>=1)return `<p class="streak warn">🔥 Ta série de <b>${st.n} jour${st.n>1?'s':''}</b> s'arrête ce soir à minuit si tu ne joues pas !</p>`;
+  return '';}
 function showDaily(){
-  if(needAuth())return;
-  if(!MYDAILY_LOADED){$app.innerHTML=`<section class="panel center pass"><p class="muted">Chargement du défi…</p></section>`;return;}
+  if(!SB){needAuth();return;}
+  if(!READY||(SESSION&&(!MEPLOADED||!MYDAILY_LOADED))){$app.innerHTML=`<section class="panel center pass"><p class="muted">Chargement du défi…</p></section>`;return;}
   const d=todayKey(),t=dailyTheme(d),pv=dailyProverb(d),th=prep(t);
   const dateFr=new Date(d+'T12:00:00').toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'});
   $app.innerHTML=`
   <section class="panel">
     <h3>Défi du ${esc(dateFr)}</h3>
     ${isNoelDay(d)?`<p class="noel-banner">🎄 Défi spécial Noël ! 🎁</p>`:''}<div class="theme-card"><h3 style="color:var(--gold)">${isNoelDay(d)?'Thème spécial Noël':'Thème du jour'}</h3><h2>${esc(th.title)}</h2><p class="count">${th.answers.length} réponses · 60 secondes · 1 indice · une seule tentative</p></div>
-    <div id="dstate"></div>
+    <div id="dstreak"></div><div id="dstate"></div>
   </section>
-  <section class="panel proverb"><h3>Pwovèb jodi a</h3><p class="pv">${esc(pv[0])}</p><p class="muted">${esc(pv[1])}</p></section>
-  <section class="panel"><h3>Classement du jour</h3><div class="plist" id="drank"></div>
-    <p class="foot">Le défi change chaque jour à minuit, heure des Antilles. Les points du défi comptent pour ton niveau.</p></section>`;
-  loadDailyList().then(renderDaily);
-  renderDaily();
+  <div id="dpush"></div>
+  <section class="panel"><div class="row" style="justify-content:space-between"><h3>Classement</h3>
+    <div class="seg" role="group" aria-label="Période"><button type="button" data-dp="jour" aria-pressed="${DPER==='jour'}">Aujourd'hui</button><button type="button" data-dp="semaine" aria-pressed="${DPER==='semaine'}">Semaine</button></div></div>
+    <div class="seg" role="group" aria-label="Classement" style="margin:10px 0"><button type="button" data-dm="joueurs" aria-pressed="${DMODE==='joueurs'}">Joueurs</button><button type="button" data-dm="communes" aria-pressed="${DMODE==='communes'}">Communes</button><button type="button" data-dm="iles" aria-pressed="${DMODE==='iles'}">Match des îles</button></div>
+    <div class="plist" id="drank"><p class="empty">Chargement…</p></div>
+    <p class="foot" id="drfoot"></p></section>
+  <section class="panel proverb"><h3>Pwovèb jodi a</h3><p class="pv">${esc(pv[0])}</p><p class="muted">${esc(pv[1])}</p></section>`;
+  $app.querySelectorAll('[data-dp]').forEach(b=>b.onclick=()=>{DPER=b.dataset.dp;$app.querySelectorAll('[data-dp]').forEach(x=>x.setAttribute('aria-pressed',x===b));renderClass();});
+  $app.querySelectorAll('[data-dm]').forEach(b=>b.onclick=()=>{DMODE=b.dataset.dm;$app.querySelectorAll('[data-dm]').forEach(x=>x.setAttribute('aria-pressed',x===b));renderClass();});
+  loadClass().then(renderClass);
+  renderDaily();renderPushCard();
+}
+function communeForm(){
+  const c=DEFI_ME,guest=!hasProfile(),terr=c.terr||'MQ';
+  return `<div class="dform">
+    ${guest?`<label class="fld">Ton pseudo (visible au classement)<input type="text" id="dps" maxlength="20" autocomplete="nickname" value="${esc(c.pseudo||'')}" placeholder="Ex. : Ti Zandoli"></label>`:''}
+    <div class="row"><label class="fld grow">Ton territoire<select id="dterr">${TERR_DEFI.map(([k,n])=>`<option value="${k}" ${k===terr?'selected':''}>${TFLAG[k]} ${n}</option>`).join('')}</select></label>
+    <label class="fld grow">Tu joues pour<select id="dcom"></select></label></div>
+    <p class="foot" style="text-align:left">Tes points s'ajoutent à ceux de ta commune et de ton île. ${guest?'Pas besoin de compte.':''}</p>
+    <p class="bad" id="derr" aria-live="polite"></p>
+    <button class="btn wide" id="dplay" type="button">Relever le défi</button></div>`;
+}
+function bindCommuneForm(){
+  const tSel=byId('dterr'),cSel=byId('dcom');if(!tSel)return;
+  const fill=()=>{const list=COMMUNES[tSel.value]||[];cSel.innerHTML=(list.length>1?'<option value="">Choisis ta commune…</option>':'')+list.map(n=>`<option ${n===DEFI_ME.commune?'selected':''}>${esc(n)}</option>`).join('');};
+  tSel.onchange=fill;fill();
+  byId('dplay').onclick=()=>{
+    const err=byId('derr'),ps=byId('dps')?byId('dps').value.trim().replace(/\s+/g,' '):'';
+    if(byId('dps')&&ps.length<2){err.textContent='Choisis un pseudo (2 caractères minimum).';return;}
+    if(!cSel.value){err.textContent='Choisis ta commune.';return;}
+    DEFI_ME={...DEFI_ME,terr:tSel.value,commune:cSel.value,...(ps?{pseudo:ps}:{})};lsSet('tibac_defi_me',DEFI_ME);
+    playDaily();
+  };
 }
 function renderDaily(){
   const st=byId('dstate');if(!st)return;
-  const d=todayKey(),played=MYDAILY&&MYDAILY.last===d;
-  if(!played){st.innerHTML=`<button class="btn wide" id="dplay" type="button">Relever le défi</button>`;byId('dplay').onclick=playDaily;}
-  else if(!MYDAILY.done)st.innerHTML=`<p class="muted">Tu as commencé le défi d'aujourd'hui sans le terminer. Reviens demain pour un nouveau thème !</p>`;
+  const sk=byId('dstreak');if(sk)sk.innerHTML=streakLine();
+  const d=todayKey();
+  if(!dayPlayed(d)){st.innerHTML=communeForm();bindCommuneForm();}
+  else if(!dayDone(d))st.innerHTML=`<p class="muted">Tu as commencé le défi d'aujourd'hui sans le terminer. Reviens demain pour un nouveau thème !</p>`;
   else{let sh=null;try{const o=JSON.parse(localStorage.getItem('tibac_share')||'null');if(o&&o.d===d)sh=o.txt;}catch(e){}
-    if(!sh)sh=`Ti Bac Kréyol 🌴 Défi du ${d.slice(8,10)}/${d.slice(5,7)}\nThème : ${prep(dailyTheme(d)).title}\n${MYDAILY.last_found} réponses · ${MYDAILY.last_pts} pts\n${location.origin}${location.pathname}#defi`;
-    st.innerHTML=`<div class="scoreline"><div class="sc"><span class="n">Ton score du jour</span><span class="v">${MYDAILY.last_pts}</span><span class="d">${MYDAILY.last_found} réponses · ${MYDAILY.count||1} défi${(MYDAILY.count||1)>1?'s':''} joué${(MYDAILY.count||1)>1?'s':''}</span></div></div>
-    <button class="btn" id="dshare" type="button">Partager mon score</button>`;
+    const L=DEFI_LOC.d===d?DEFI_LOC:{},pts=L.pts??(MYDAILY?MYDAILY.last_pts:0),fd=L.found??(MYDAILY?MYDAILY.last_found:0);
+    if(!sh)sh=`Ti Bac Kréyol 🌴 Défi du ${d.slice(8,10)}/${d.slice(5,7)}\nThème : ${prep(dailyTheme(d)).title}\n${fd} réponses · ${pts} pts\nJoue toi aussi 👉 https://jeukreyol.fr/tibac.html?utm_source=partage#defi`;
+    const me=myCommune();
+    st.innerHTML=`<div class="scoreline"><div class="sc"><span class="n">Ton score du jour</span><span class="v">${pts}</span><span class="d">${fd} réponses${L.rank?` · ${L.rank}<sup>${L.rank===1?'er':'e'}</sup> sur ${L.total}`:''}</span></div></div>
+    ${me?`<p class="muted" style="font-size:14px">Tes points comptent pour ${esc(communeLabel(me))}. Reviens demain pour un nouveau thème !</p>`:''}
+    <button class="btn" id="dshare" type="button">Défier mes amis</button>`;
     byId('dshare').onclick=function(){shareScore(sh,this);};}
-  const el=byId('drank');if(!el)return;
-  el.innerHTML=DAILY_LIST.length?DAILY_LIST.map((x,i)=>{const p=player(x.user_id)||{pseudo:'…',avatar:x.avatar,xp:0};
-    return `<div class="prow ${x.user_id===UID?'me':''}"><span class="rk">${i+1}</span>${avatar(p.avatar||x.avatar,40)}<div class="nm"><b>${esc(p.pseudo||'Joueur')}${x.user_id===UID?' (toi)':''}</b><small>${x.last_found} réponses</small></div><span class="xp">${x.last_pts}</span></div>`;}).join('')
-    :'<p class="empty">Personne n\'a encore joué aujourd\'hui. Sois le premier ou la première !</p>';
+}
+function renderClass(){
+  const el=byId('drank'),ft=byId('drfoot');if(!el)return;
+  if(!CLASS){el.innerHTML='<p class="empty">Classement indisponible pour l\'instant.</p>';return;}
+  const W=DPER==='semaine',me=myCommune();
+  if(ft)ft.textContent=W?`Depuis lundi ${new Date(CLASS.week+'T12:00:00').toLocaleDateString('fr-FR',{day:'numeric',month:'long'})}. Remise à zéro chaque lundi à minuit, heure des Antilles.`:'Le défi change chaque jour à minuit, heure des Antilles. Les communes et les îles additionnent les points de tous leurs joueurs : ramène tes voisins !';
+  const flag=t=>`<span class="av flag" aria-hidden="true">${TFLAG[t]||'🌴'}</span>`;
+  if(DMODE==='joueurs'){const L=W?CLASS.players_week:CLASS.players_day;
+    el.innerHTML=L.length?L.map((x,i)=>`<div class="prow ${x.me?'me':''}"><span class="rk">${i+1}</span>${flag(x.terr)}<div class="nm"><b>${esc(x.pseudo)}${x.me?' (toi)':''}</b><small>${esc(x.commune)} · ${W?`${x.days} défi${x.days>1?'s':''}`:`${x.found} réponse${x.found>1?'s':''}`}</small></div><span class="xp">${x.pts}${IS_OWNER&&!W?` <button class="lnk" data-del="${esc(x.pseudo)}" type="button" title="Retirer ce pseudo">✕</button>`:''}</span></div>`).join('')
+      :`<p class="empty">Personne n'a encore joué ${W?'cette semaine':'aujourd\'hui'}. Sois le premier ou la première !</p>`;
+    if(IS_OWNER)el.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await q(SB.rpc('admin_defi_delete',{p_pseudo:b.dataset.del}));await loadClass();renderClass();}catch(e){toast(dbMsg(e));}});
+  }else if(DMODE==='communes'){const L=W?CLASS.communes_week:CLASS.communes_day;
+    el.innerHTML=L.length?L.map((x,i)=>{const mine=me&&me.terr===x.terr&&me.commune===x.commune;return `<div class="prow ${mine?'me':''}"><span class="rk">${i+1}</span>${flag(x.terr)}<div class="nm"><b>${esc(x.commune)}</b><small>${mine?'Ta commune · ':''}${esc(TD_NAME[x.terr]||'')} · ${x.n} joueur${x.n>1?'s':''}</small></div><span class="xp">${x.pts}</span></div>`;}).join('')
+      :'<p class="empty">Aucune commune n\'a encore marqué de points. Fais marquer la tienne !</p>';
+  }else{const L=W?CLASS.terr_week:CLASS.terr_day,max=Math.max(1,...L.map(x=>x.pts));
+    el.innerHTML=L.length?L.map((x,i)=>`<div class="ile ${me&&me.terr===x.terr?'me':''}"><div class="row" style="justify-content:space-between"><b>${i===0?'🏆 ':''}${TFLAG[x.terr]||''} ${esc(TD_NAME[x.terr]||x.terr)}</b><span class="xp">${x.pts} pts</span></div><div class="bar"><span style="width:${Math.max(3,Math.round(x.pts/max*100))}%"></span></div><small class="muted">${x.n} joueur${x.n>1?'s':''}</small></div>`).join('')
+      :'<p class="empty">Le match des îles n\'a pas encore commencé. Fais marquer les premiers points à ton île !</p>';}
+}
+/* Rappel du défi sur le téléphone (avec ou sans compte) */
+async function renderPushCard(){
+  const el=byId('dpush');if(!el)return;
+  const ios=/iphone|ipad|ipod/i.test(navigator.userAgent);
+  if(!PUSH_OK){el.innerHTML=ios&&!isStandalone()?`<section class="panel"><h3>🔔 Rappel quotidien</h3><p class="muted" style="font-size:14px">Pour recevoir un rappel chaque jour à 18 h sur iPhone : touche Partager (le carré avec une flèche), puis « Sur l'écran d'accueil », et ouvre le jeu depuis l'icône.</p></section>`:'';return;}
+  if(Notification.permission==='denied'){el.innerHTML='';return;}
+  const sub=await currentPush();
+  if(sub&&lsGet('tibac_push',false)){el.innerHTML=`<p class="foot">🔔 Rappel activé : on te prévient à 18 h si tu n'as pas encore joué. <button class="lnk" id="poff2" type="button">Désactiver</button></p>`;
+    byId('poff2').onclick=async()=>{await disablePush();renderPushCard();};return;}
+  el.innerHTML=`<section class="panel pushcard"><h3>🔔 Ne rate plus aucun défi</h3><p class="muted" style="font-size:14px">Reçois un petit rappel à 18 h, seulement les jours où tu n'as pas encore joué. Ta série 🔥 te dira merci.</p>
+    <div class="row"><button class="btn" id="pon2" type="button">Me le rappeler chaque jour</button><span id="pmsg2" class="muted" aria-live="polite"></span></div></section>`;
+  byId('pon2').onclick=async function(){this.disabled=true;const m=byId('pmsg2');m.textContent='Activation…';
+    try{await enablePush(true,true);toast('Rappel activé ! À demain 18 h 🔥');renderPushCard();}
+    catch(e){this.disabled=false;m.textContent=e&&e.message==='refus'?'Autorisation refusée par le téléphone.':'Activation impossible pour l\'instant.';}};
 }
 async function playDaily(){
-  const d=todayKey(),t=dailyTheme(d),th=prep(t);
-  const count=((MYDAILY&&MYDAILY.count)||0)+1;
-  try{await q(SB.from('dailyscores').upsert({user_id:UID,avatar:myAvatar(),last:d,last_pts:0,last_found:0,count,done:false,updated_at:new Date().toISOString()}));MYDAILY={user_id:UID,last:d,last_pts:0,last_found:0,count,done:false};}
-  catch(e){$app.innerHTML=`<section class="panel"><p class="bad">${esc(dbMsg(e))}</p></section>`;return;}
-  playRound({who:myPseudo(),label:'Défi du jour',th,dur:60,jokers:{time:0,hint:1},score:0,
+  const d=todayKey(),t=dailyTheme(d),th=prep(t),me=myCommune();
+  if(dayPlayed(d)){renderDaily();return;}
+  DEFI_LOC={d,started:true,done:false};lsSet('tibac_defi_loc',DEFI_LOC);
+  const acc=SESSION&&hasProfile();let count=1;
+  if(acc){count=((MYDAILY&&MYDAILY.count)||0)+1;
+    try{await q(SB.from('dailyscores').upsert({user_id:UID,avatar:myAvatar(),last:d,last_pts:0,last_found:0,count,done:false,updated_at:new Date().toISOString()}));MYDAILY={user_id:UID,last:d,last_pts:0,last_found:0,count,done:false};}
+    catch(e){$app.innerHTML=`<section class="panel"><p class="bad">${esc(dbMsg(e))}</p></section>`;return;}}
+  playRound({who:acc?myPseudo():(DEFI_ME.pseudo||'Toi'),label:'Défi du jour',th,dur:60,jokers:{time:0,hint:1},score:0,
     onFinish:async(found,pts,rej,meta)=>{
-      const share=dailyShareText(d,th,found,pts,meta);try{localStorage.setItem('tibac_share',JSON.stringify({d,txt:share}));}catch(e){}
+      const sk=bumpStreak();
       $app.innerHTML=`<section class="panel center pass"><h3>Défi terminé</h3><p class="big">+${pts}</p><p class="muted">Enregistrement…</p></section>`;
-      try{await q(SB.from('dailyscores').update({last_pts:pts,last_found:found.length,done:true,updated_at:new Date().toISOString()}).eq('user_id',UID));
-        MYDAILY={...MYDAILY,last_pts:pts,last_found:found.length,done:true};await recordRound(t,found,pts,{daily:count});}catch(e){toast(dbMsg(e));}
-      afterRound({title:'Défi du jour terminé',t,found,pts,rej,meta,share,btn:'Voir le classement du jour',next:()=>go('defi')});
+      let res=null;
+      try{res=await q(SB.rpc('submit_defi',{p_device:deviceId(),p_pseudo:acc?myPseudo():DEFI_ME.pseudo,p_terr:me.terr,p_commune:me.commune,p_pts:pts,p_found:found.length}));}catch(e){toast(dbMsg(e));}
+      DEFI_LOC={d,started:true,done:true,pts,found:found.length,rank:res&&res.rank,total:res&&res.total};lsSet('tibac_defi_loc',DEFI_LOC);
+      if(acc){try{await q(SB.from('dailyscores').update({last_pts:pts,last_found:found.length,done:true,updated_at:new Date().toISOString()}).eq('user_id',UID));
+        MYDAILY={...MYDAILY,last_pts:pts,last_found:found.length,done:true};await recordRound(t,found,pts,{daily:count});}catch(e){toast(dbMsg(e));}}
+      else recordStats(t,found);
+      const share=dailyShareText(d,th,found,pts,meta,sk.n,me);try{localStorage.setItem('tibac_share',JSON.stringify({d,txt:share}));}catch(e){}
+      const extra=`<section class="panel center">${sk.n>1?`<p class="streak big2">🔥 ${sk.n} jours d'affilée !</p>`:`<p class="streak big2">🔥 Série lancée : 1 jour</p>`}
+        ${res?`<p class="muted">${res.rank}<sup>${res.rank===1?'er':'e'}</sup> sur ${res.total} joueur${res.total>1?'s':''} aujourd'hui · +${pts} pts pour ${esc(communeLabel(me))}</p>`:''}
+        <p class="foot">Partage ton score pour faire jouer ta commune : plus vous êtes nombreux, plus elle grimpe !</p></section>
+        <div id="dpush"></div>
+        ${acc?'':`<section class="panel"><p class="muted" style="font-size:14px">Envie d'affronter tes amis en ligne et de gagner des niveaux ? <a href="#" data-go2="compte">Crée ton compte gratuit</a>.</p></section>`}`;
+      afterRound({title:'Défi du jour terminé',t,found,pts,rej,meta,share,extra,btn:'Voir le classement',next:()=>{DMODE='communes';go('defi');}});
+      renderPushCard();
+      const ac=$app.querySelector('[data-go2]');if(ac)ac.onclick=e=>{e.preventDefault();go('compte');};
     }});
 }
 
@@ -1249,10 +1342,11 @@ async function enablePush(daily,invites){
   let sub=await reg.pushManager.getSubscription();
   if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64ToBytes(VAPID_PUBLIC)});
   const j=sub.toJSON();
-  await q(SB.rpc('save_push_sub',{p_endpoint:j.endpoint,p_p256dh:j.keys.p256dh,p_auth:j.keys.auth,p_daily:daily,p_invites:invites}));
-  MYSUB={daily,invites};
+  let tz=null;try{tz=Intl.DateTimeFormat().resolvedOptions().timeZone||null;}catch(e){}
+  await q(SB.rpc('save_push_guest',{p_endpoint:j.endpoint,p_p256dh:j.keys.p256dh,p_auth:j.keys.auth,p_device:deviceId(),p_tz:tz}));
+  lsSet('tibac_push',true);MYSUB=hasProfile()?{daily:true,invites:true}:null;
 }
-async function disablePush(){const sub=await currentPush();if(sub){try{await q(SB.from('push_subs').delete().eq('endpoint',sub.endpoint));}catch(e){}try{await sub.unsubscribe();}catch(e){}}MYSUB=null;}
+async function disablePush(){const sub=await currentPush();if(sub){try{await q(SB.rpc('remove_push',{p_endpoint:sub.endpoint}));}catch(e){}try{await sub.unsubscribe();}catch(e){}}MYSUB=null;lsSet('tibac_push',false);}
 function notify(body){if(!SB||!SESSION)return;SB.functions.invoke('notify',{body}).catch(()=>{});}
 function pushPanel(){
   if(!hasProfile())return '';

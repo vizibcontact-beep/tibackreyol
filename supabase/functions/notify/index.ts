@@ -1,9 +1,11 @@
 // Ti Bac Kréyol — envoi des notifications sur le téléphone (Web Push)
-//  kind = "daily"  : rappel du défi du jour (appelé par la tâche planifiée, clé secrète obligatoire)
+//  kind = "daily"  : rappel de 18 h (appelé toutes les heures par la tâche planifiée, clé secrète obligatoire).
+//                   N'écrit qu'aux téléphones où il est 18 h (fuseau enregistré avec l'abonnement),
+//                   avec ou sans compte, et seulement si le défi du jour n'a pas encore été joué.
 //  kind = "invite" : invitation à une partie (appelé par le créateur de la partie)
 //  kind = "friend" : demande d'ami (appelé par l'auteur de la demande)
 //  kind = "joined" : un adversaire au hasard a rejoint la partie (appelé par celui qui la rejoint)
-//  kind = "test"   : notification d'essai sur ses propres téléphones
+//  kind = "test"   : notification d'essai sur ses propres téléphones (compte) ou sur ce téléphone (endpoint)
 import webpush from "npm:web-push@3.6.7";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -35,12 +37,28 @@ Deno.serve(async (req) => {
 
   if (kind === "daily") {
     if (!S.cron_secret || req.headers.get("x-cron-secret") !== S.cron_secret) return json({ error: "interdit" }, 403);
-    const today = new Date(Date.now() - 4 * 3600e3).toISOString().slice(0, 10); // heure des Antilles
-    const { data: done } = await sb.from("dailyscores").select("user_id").eq("last", today);
-    const played = new Set((done || []).map((d) => d.user_id));
+    const hour = Number.isInteger(body.hour) ? body.hour : 18;
+    const now = new Date();
+    const localHour = (tz: string) => {
+      try {
+        return Number(new Intl.DateTimeFormat("en-GB", { timeZone: tz || "America/Martinique", hour: "2-digit", hourCycle: "h23" }).format(now));
+      } catch { return -1; }
+    };
     const { data } = await sb.from("push_subs").select("*").eq("daily", true);
-    subs = (data || []).filter((s) => !played.has(s.user_id));
-    payload = { title: "Ti Bac Kréyol 🌴", body: "Ton défi du jour t'attend ! Un nouveau thème, 60 secondes.", url: "./#defi", tag: "defi" };
+    const due = (data || []).filter((s) => localHour(s.tz) === hour);
+    if (!due.length) return json({ sent: 0, removed: 0, targets: 0 });
+    // Jour du défi : heure des Antilles, comme dans le jeu
+    const today = new Date(now.getTime() - 4 * 3600e3).toISOString().slice(0, 10);
+    const { data: d1 } = await sb.from("defi_jour").select("device,user_id").eq("day", today);
+    const { data: d2 } = await sb.from("dailyscores").select("user_id").eq("last", today);
+    const devs = new Set((d1 || []).map((x) => x.device));
+    const users = new Set([...(d1 || []).map((x) => x.user_id), ...(d2 || []).map((x) => x.user_id)].filter(Boolean));
+    subs = due.filter((s) => !(s.device && devs.has(s.device)) && !(s.user_id && users.has(s.user_id)));
+    payload = { title: "Ti Bac Kréyol 🌴", body: "Ton défi du jour t'attend ! 60 secondes pour faire gagner ta commune 🔥", url: "tibac.html#defi", tag: "rappel" };
+  } else if (kind === "test" && body.endpoint) {
+    const { data } = await sb.from("push_subs").select("*").eq("endpoint", String(body.endpoint));
+    subs = data || [];
+    payload = { title: "Ti Bac Kréyol 🌴", body: "Les rappels fonctionnent sur ce téléphone !", url: "tibac.html#defi", tag: "test" };
   } else {
     const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
     const { data: u } = await sb.auth.getUser(token);
@@ -58,7 +76,7 @@ Deno.serve(async (req) => {
       if (!ids.length) return json({ sent: 0 });
       const { data } = await sb.from("push_subs").select("*").in("user_id", ids).eq("invites", true);
       subs = data || [];
-      payload = { title: `${pseudo} t'invite à jouer`, body: "Une partie de Ti Bac Kréyol t'attend. Touche pour la rejoindre.", url: `./#${code}`, tag: `inv-${code}` };
+      payload = { title: `${pseudo} t'invite à jouer`, body: "Une partie de Ti Bac Kréyol t'attend. Touche pour la rejoindre.", url: `tibac.html#${code}`, tag: `inv-${code}` };
     } else if (kind === "friend") {
       const to = String(body.to || "");
       const id = [uid, to].sort().join("__");
@@ -67,18 +85,18 @@ Deno.serve(async (req) => {
       if (Date.now() - new Date(f.created_at).getTime() > FRESH_MS) return json({ sent: 0 });
       const { data } = await sb.from("push_subs").select("*").eq("user_id", to).eq("invites", true);
       subs = data || [];
-      payload = { title: `${pseudo} veut être ton ami`, body: "Accepte sa demande dans l'onglet Amis.", url: "./#amis", tag: `ami-${uid}` };
+      payload = { title: `${pseudo} veut être ton ami`, body: "Accepte sa demande dans l'onglet Amis.", url: "tibac.html#amis", tag: `ami-${uid}` };
     } else if (kind === "joined") {
       const code = String(body.code || "").toUpperCase();
       const { data: m } = await sb.from("matches").select("host,players,random,started").eq("code", code).maybeSingle();
       if (!m || !m.random || !m.started || m.host === uid || !(m.players || []).includes(uid)) return json({ error: "interdit" }, 403);
       const { data } = await sb.from("push_subs").select("*").eq("user_id", m.host).eq("invites", true);
       subs = data || [];
-      payload = { title: `${pseudo} a relevé ton défi`, body: "Un adversaire de ton niveau joue ta partie. Touche pour suivre le score.", url: `./#${code}`, tag: `joined-${code}` };
+      payload = { title: `${pseudo} a relevé ton défi`, body: "Un adversaire de ton niveau joue ta partie. Touche pour suivre le score.", url: `tibac.html#${code}`, tag: `joined-${code}` };
     } else if (kind === "test") {
       const { data } = await sb.from("push_subs").select("*").eq("user_id", uid);
       subs = data || [];
-      payload = { title: "Ti Bac Kréyol 🌴", body: "Les notifications fonctionnent sur ce téléphone !", url: "./", tag: "test" };
+      payload = { title: "Ti Bac Kréyol 🌴", body: "Les notifications fonctionnent sur ce téléphone !", url: "tibac.html", tag: "test" };
     } else {
       return json({ error: "type inconnu" }, 400);
     }
@@ -90,7 +108,7 @@ Deno.serve(async (req) => {
       await webpush.sendNotification(
         { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
         JSON.stringify(payload),
-        { TTL: 6 * 3600, urgency: "normal" },
+        { TTL: (kind === "daily" ? 2 : 6) * 3600, urgency: "normal" },
       );
       sent++;
     } catch (e: any) {

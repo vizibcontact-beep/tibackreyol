@@ -230,3 +230,16 @@ a.btn{display:inline-block;text-decoration:none;text-align:center}
 .hp{position:absolute!important;left:-9999px!important;width:1px;height:1px;overflow:hidden}
 input[aria-invalid=true]{border-color:#FF8A7E!important}
 .noel-banner{margin:0;text-align:center;font-weight:900;font-size:18px;padding:10px 14px;border-radius:14px;color:#fff;background:repeating-linear-gradient(135deg,#C0392B 0 18px,#A93226 18px 36px);box-shadow:0 4px 0 rgba(0,0,0,.25)}
+/* Défi du jour : série, classements communes et îles, rappel */
+.streak{margin:10px 0 0;font-weight:700;color:var(--gold)}
+.streak.warn{color:#FFB37E}
+.streak.big2{font-family:var(--display);font-size:clamp(24px,6vw,32px);margin:0}
+.dform{display:flex;flex-direction:column;gap:10px;margin-top:12px}
+.dform input[type=text]{width:100%}
+.prow .av.flag{display:grid;place-items:center;font-size:22px;background:var(--card2);border-radius:50%}
+.ile{background:var(--card);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:6px}
+.ile.me{outline:2px solid var(--gold)}
+.ile .bar{height:12px;background:var(--bg2);border-radius:999px;overflow:hidden}
+.ile .bar span{display:block;height:100%;background:linear-gradient(90deg,var(--gold),var(--red));border-radius:999px}
+.lnk{font:inherit;font-size:13px;background:none;border:0;color:var(--mute);text-decoration:underline;cursor:pointer;padding:0 4px}
+.pushcard{border:2px dashed var(--gold)}
