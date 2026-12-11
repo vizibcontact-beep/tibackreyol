@@ -243,3 +243,17 @@ input[aria-invalid=true]{border-color:#FF8A7E!important}
 .ile .bar span{display:block;height:100%;background:linear-gradient(90deg,var(--gold),var(--red));border-radius:999px}
 .lnk{font:inherit;font-size:13px;background:none;border:0;color:var(--mute);text-decoration:underline;cursor:pointer;padding:0 4px}
 .pushcard{border:2px dashed var(--gold)}
+/* Classe & soirée quiz */
+.salle-code{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.big-code{display:block;font-family:var(--mono);font-size:clamp(44px,12vw,88px);letter-spacing:.12em;color:var(--gold);line-height:1.1}
+.qr{width:clamp(130px,26vw,220px);aspect-ratio:1;background:#fff;border-radius:14px;padding:6px}
+.qr svg{width:100%;height:100%;display:block}
+.big-count{font-family:var(--mono);font-size:clamp(72px,22vw,160px);font-weight:700;color:var(--gold);margin:0;line-height:1}
+.dots{display:flex;gap:6px;justify-content:center}
+.dots span{width:9px;height:9px;border-radius:50%;background:var(--gold);opacity:.3;animation:dot 1.2s infinite}
+.dots span:nth-child(2){animation-delay:.2s}.dots span:nth-child(3){animation-delay:.4s}
+@keyframes dot{50%{opacity:1}}
+details.panel summary{cursor:pointer;padding:4px 0}
+.statgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
+.statgrid .stat{font-size:13px;color:var(--mute)}
+@media (prefers-reduced-motion:reduce){.dots span{animation:none;opacity:.7}}

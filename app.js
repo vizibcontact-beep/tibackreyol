@@ -142,7 +142,7 @@ function copyText(txt,btn,label){
 function fallbackCopy(txt,btn){const box=document.createElement('input');box.value=txt;box.type='text';box.style.marginTop='8px';box.readOnly=true;(btn&&btn.parentNode||$app).appendChild(box);box.select();}
 
 /* ---------- Onglets ---------- */
-const TABS=[['jouer','Jouer'],['defi','Défi du jour'],['enligne','En ligne'],['amis','Amis'],['classement','Classement'],['regles','Règlement'],['compte','Connexion'],['legal','Mentions légales']];
+const TABS=[['jouer','Jouer'],['defi','Défi du jour'],['salle','Classe & soirée'],['enligne','En ligne'],['amis','Amis'],['classement','Classement'],['regles','Règlement'],['compte','Connexion'],['legal','Mentions légales']];
 let tab='jouer',IS_OWNER=false;
 function renderTabs(){
   const tabs=IS_OWNER?[...TABS,['admin','Admin'+(pendingReports().length?` (${pendingReports().length})`:'')]]:TABS;
@@ -151,7 +151,7 @@ function renderTabs(){
 }
 function go(t){
   cleanup();tab=t;CURRENT=null;PLAYING=false;SUMMARY=false;renderTabs();window.scrollTo(0,0);
-  ({jouer:showSetup,defi:showDaily,admin:showAdmin,enligne:showOnline,amis:showFriends,classement:showRanking,regles:showRules,compte:showAccount,legal:showLegal})[t]();
+  ({jouer:showSetup,defi:showDaily,salle:showSalle,admin:showAdmin,enligne:showOnline,amis:showFriends,classement:showRanking,regles:showRules,compte:showAccount,legal:showLegal})[t]();
 }
 byId('mepill').onclick=()=>go('compte');
 document.querySelectorAll('[data-go]').forEach(a=>a.onclick=e=>{e.preventDefault();go(a.dataset.go);});
@@ -361,8 +361,8 @@ const SB=(CONFIGURED&&window.supabase)?window.supabase.createClient(CFG.SUPABASE
 let SESSION=null,UID=null,READY=false,RECOVERY=false;
 let MEP=null,MEPLOADED=false,FRIENDSHIPS=[],MYMATCHES=[],INVITES=[],TOP=[],TOPW=[],PCACHE={},PFETCH={};
 let MYREPORTS=[],ALLREPORTS=[],MYDAILY=null,MYDAILY_LOADED=false,EARNED=null;
-let CURRENT=null,PENDING_CODE=null,AWARDING={},CELEBRATED={};
-{const h=(location.hash||'').replace('#','').toUpperCase();if(['DEFI','AMIS','REGLES','LEGAL','JOUER','ENLIGNE','CLASSEMENT','COMPTE'].includes(h)){tab=h.toLowerCase();history.replaceState(null,'',location.pathname);}else if(/^[A-Z0-9]{5}$/.test(h))PENDING_CODE=h;
+let CURRENT=null,PENDING_CODE=null,AWARDING={},CELEBRATED={},SALLE_JOIN_H=null;
+{const h=(location.hash||'').replace('#','').toUpperCase();if(['DEFI','AMIS','REGLES','LEGAL','JOUER','ENLIGNE','CLASSEMENT','COMPTE','SALLE'].includes(h)){tab=h.toLowerCase();history.replaceState(null,'',location.pathname);}else if(/^SALLE-\d{5}$/.test(h)){tab='salle';SALLE_JOIN_H=h.slice(6);history.replaceState(null,'',location.pathname);}else if(/^[A-Z0-9]{5}$/.test(h))PENDING_CODE=h;
  else{try{const k=localStorage.getItem('tibac_pending');if(k&&/^[A-Z0-9]{5}$/.test(k))PENDING_CODE=k;}catch(e){}}}
 const URLAUTH=location.hash+location.search;
 const FROM_EMAIL=/access_token=|type=signup|type=email|type=magiclink/.test(URLAUTH);
@@ -1242,11 +1242,130 @@ async function playDaily(){
     }});
 }
 
+/* =================== CLASSE & SOIRÉE QUIZ =================== */
+/* L'animateur projette son écran ; les joueurs rejoignent avec leur téléphone (sans compte) grâce au code ou au QR code. */
+let SALLE=lsGet('tibac_salle',null),SALLE_JOIN=SALLE_JOIN_H,SALLE_ST=null,SALLE_AT=0,SALLE_PICK='';
+function salleLink(code){return `https://jeukreyol.fr/tibac.html#salle-${code}`;}
+function salleThemes(){return THEMES.map((t,i)=>i).filter(i=>!THEMES[i].off);}
+function themeOpt(i){const t=THEMES[i];return `${t.t}${t.kid?' (Ti moun)':t.terr!=='AN'?' ('+(TERR_NAME[t.terr]||t.terr)+')':''}`;}
+function sallePoll(fn){fn();const id=setInterval(fn,2000);unsubs.push(()=>clearInterval(id));}
+function salleLeft(){if(!SALLE_ST||SALLE_ST.elapsed==null)return null;return Math.max(0,Math.round(SALLE_ST.dur-SALLE_ST.elapsed-(Date.now()-SALLE_AT)/1000));}
+async function salleFetch(){if(!SALLE)return null;try{SALLE_ST=await q(SB.rpc('salle_etat',{p_code:SALLE.code,p_device:deviceId(),p_token:SALLE.token||null}));SALLE_AT=Date.now();}catch(e){}return SALLE_ST;}
+function salleQuit(){SALLE=null;SALLE_ST=null;lsSet('tibac_salle',null);go('salle');}
+function showSalle(){
+  if(!SB){needAuth();return;}
+  if(SALLE_JOIN&&(!SALLE||SALLE.code!==SALLE_JOIN)){SALLE={code:SALLE_JOIN};lsSet('tibac_salle',SALLE);}SALLE_JOIN=null;
+  if(SALLE)return SALLE.token?salleHost():sallePlayer();
+  $app.innerHTML=`
+  <section class="panel"><h2>Classe & soirée quiz</h2>
+    <p class="muted">Projette l'écran de l'animateur au tableau ou sur la télé. Les joueurs rejoignent avec leur téléphone en scannant le QR code, <b>sans créer de compte</b>, et jouent tous en même temps sur le même thème. Le classement s'affiche en direct, par joueur et par équipe.</p>
+    <p class="foot" style="text-align:left">Idéal pour un cours de créole, une médiathèque, une association, un anniversaire ou une soirée entre amis. Jusqu'à 60 joueurs, gratuit.</p></section>
+  <section class="panel"><h3>J'anime une partie</h3>
+    <label class="fld">Nom de la partie (affiché sur l'écran)<input type="text" id="stitre" maxlength="60" placeholder="Ex. : CM2 de l'école de Chambord"></label>
+    <div class="row" style="margin-top:10px"><span class="muted" style="font-size:14px">Durée d'une manche</span><div class="seg" role="group" aria-label="Durée">${[45,60,90,120].map(d=>`<button type="button" data-sd="${d}" aria-pressed="${d===60}">${d} s</button>`).join('')}</div></div>
+    <p class="bad" id="serr1" aria-live="polite"></p>
+    <button class="btn wide" id="screate" type="button">Créer la partie</button></section>
+  <section class="panel"><h3>Je rejoins une partie</h3>${salleJoinForm('')}</section>`;
+  let dur=60;$app.querySelectorAll('[data-sd]').forEach(b=>b.onclick=()=>{dur=+b.dataset.sd;$app.querySelectorAll('[data-sd]').forEach(x=>x.setAttribute('aria-pressed',x===b));});
+  byId('screate').onclick=async function(){this.disabled=true;try{const r=await q(SB.rpc('creer_salle',{p_titre:byId('stitre').value,p_dur:dur}));SALLE={code:r.code,token:r.token};lsSet('tibac_salle',SALLE);go('salle');}catch(e){this.disabled=false;byId('serr1').textContent=dbMsg(e);}};
+  bindSalleJoin(true);
+}
+function salleJoinForm(code){const me=DEFI_ME||{};return `
+  ${code?'':`<label class="fld">Code de la partie (5 chiffres)<input type="text" id="scode" inputmode="numeric" maxlength="5" pattern="[0-9]*" placeholder="Ex. : 48213"></label>`}
+  <div class="row"><label class="fld grow">Ton pseudo<input type="text" id="sps" maxlength="20" value="${esc(hasProfile()?myPseudo():(me.pseudo||''))}" placeholder="Ex. : Ti Zandoli"></label>
+  <label class="fld grow">Équipe (facultatif)<input type="text" id="seq" maxlength="20" placeholder="Ex. : Les Mabouyas"></label></div>
+  <p class="bad" id="serr2" aria-live="polite"></p>
+  <button class="btn wide" id="sjoin" type="button">Rejoindre</button>`;}
+function bindSalleJoin(withCode){
+  const b=byId('sjoin');if(!b)return;
+  b.onclick=async()=>{const err=byId('serr2');err.textContent='';
+    const code=withCode?byId('scode').value.replace(/\D/g,''):SALLE.code;
+    if(!/^\d{5}$/.test(code)){err.textContent='Le code fait 5 chiffres.';return;}
+    b.disabled=true;
+    try{const r=await q(SB.rpc('salle_rejoindre',{p_code:code,p_device:deviceId(),p_pseudo:byId('sps').value,p_equipe:byId('seq').value}));
+      if(r){err.textContent=r;b.disabled=false;return;}
+      const ps=byId('sps').value.trim();if(ps&&!hasProfile()){DEFI_ME={...DEFI_ME,pseudo:ps};lsSet('tibac_defi_me',DEFI_ME);}
+      SALLE={code};lsSet('tibac_salle',SALLE);go('salle');}
+    catch(e){b.disabled=false;err.textContent=dbMsg(e);}};
+}
+/* ----- Écran de l'animateur (à projeter) ----- */
+function salleHost(){
+  $app.innerHTML=`<section class="panel center"><p class="muted">Ouverture de la partie…</p></section>`;
+  let shell=false;
+  const paint=()=>{const S=SALLE_ST;
+    if(!S){$app.innerHTML=`<section class="panel"><p class="bad">Cette partie n'existe plus (elle dure 24 h).</p><button class="btn" id="sq" type="button">Nouvelle partie</button></section>`;byId('sq').onclick=salleQuit;return;}
+    if(!shell){shell=true;
+      $app.innerHTML=`<section class="panel salle-top"><div class="salle-code"><div><small class="muted">${esc(S.titre)}</small><p class="muted" style="margin:6px 0 0">Rejoins sur <b>jeukreyol.fr</b> → Classe & soirée</p><b class="big-code">${S.code}</b></div><div id="sqr" class="qr" aria-label="QR code pour rejoindre"></div></div></section>
+      <div id="shost"></div>
+      <p class="foot"><button class="lnk" id="sfull" type="button">Plein écran</button> · <button class="lnk" id="squit" type="button">Fermer la partie sur cet écran</button></p>`;
+      drawQR(byId('sqr'),salleLink(S.code));
+      byId('squit').onclick=salleQuit;
+      byId('sfull').onclick=()=>{const d=document.documentElement;(d.requestFullscreen||d.webkitRequestFullscreen||(()=>{})).call(d);};}
+    const box=byId('shost');if(!box)return;
+    const left=salleLeft(),J=S.joueurs||[],live=S.round>0&&left>0,done=J.filter(j=>j.manche!=null).length;
+    if(live&&done<J.length){box.innerHTML=`<section class="panel center"><h3>Manche ${S.round} · ${esc(prep(S.theme).title)}</h3><p class="big-count">${left}</p><p class="muted">${done} / ${J.length} joueur${J.length>1?'s ont':' a'} terminé</p></section>`;return;}
+    const pick=`<div class="row" style="margin-top:8px"><label class="fld grow">Thème de la manche ${S.round+1}<select id="sth"><option value="">🎲 Au hasard</option>${salleThemes().map(i=>`<option value="${i}" ${String(i)===SALLE_PICK?'selected':''}>${esc(themeOpt(i))}</option>`).join('')}</select></label></div>
+      <button class="btn wide" id="sgo" type="button" ${J.length?'':'disabled'}>${S.round?`Lancer la manche ${S.round+1}`:'Lancer la première manche'}</button>`;
+    const players=J.length?J.map((j,i)=>`<div class="prow"><span class="rk">${i+1}</span><span class="av flag">${j.equipe?'👥':'🙂'}</span><div class="nm"><b>${esc(j.pseudo)}</b><small>${j.equipe?esc(j.equipe)+' · ':''}${S.round?(j.manche!=null?`manche : +${j.manche} (${j.trouve} rép.)`:'manche : —'):'prêt'}</small></div><span class="xp">${j.total}${j.dev?` <button class="lnk" data-rm="${esc(j.dev)}" type="button" title="Retirer">✕</button>`:''}</span></div>`).join('')
+      :'<p class="empty">En attente des joueurs… Scannez le QR code ou tapez le code sur jeukreyol.fr.</p>';
+    const teams=(S.equipes||[]).length?`<section class="panel"><h3>Équipes</h3><div class="plist">${S.equipes.map((e,i)=>`<div class="prow"><span class="rk">${i+1}</span><span class="av flag">${i===0&&S.round?'🏆':'👥'}</span><div class="nm"><b>${esc(e.equipe)}</b><small>${e.n} joueur${e.n>1?'s':''}</small></div><span class="xp">${e.total}</span></div>`).join('')}</div></section>`:'';
+    const keep=byId('sth')?byId('sth').value:SALLE_PICK;SALLE_PICK=keep;
+    const ansOpen=byId('sans')&&byId('sans').open;
+    box.innerHTML=`${S.round?`<section class="panel center"><h3>Manche ${S.round} terminée</h3><p class="muted">${esc(prep(S.theme).title)}</p></section>`:''}
+      <section class="panel"><h3>${S.round?'Classement général':`Joueurs connectés (${J.length})`}</h3><div class="plist">${players}</div></section>
+      ${teams}
+      ${S.round?`<details class="panel" id="sans" ${ansOpen?'open':''}><summary><b>Voir toutes les réponses de la manche</b></summary>${answersTable(prep(S.theme),[])}${anecBlock(S.theme)}</details>`:''}
+      <section class="panel">${pick}<p class="bad" id="serr3"></p></section>`;
+    box.querySelectorAll('[data-rm]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await q(SB.rpc('salle_retirer',{p_code:S.code,p_token:SALLE.token,p_device:b.dataset.rm}));await salleFetch();paint();}catch(e){}});
+    const sel=byId('sth');if(sel)sel.onchange=()=>{SALLE_PICK=sel.value;};
+    byId('sgo').onclick=async function(){this.disabled=true;
+      const list=salleThemes();let t=SALLE_PICK===''?null:+SALLE_PICK;
+      if(t==null){const pool=list.filter(i=>!THEMES[i].kid);t=pool[Math.floor(Math.random()*pool.length)];}
+      try{const r=await q(SB.rpc('salle_lancer',{p_code:S.code,p_token:SALLE.token,p_theme:t}));if(r){byId('serr3').textContent=r;this.disabled=false;return;}SALLE_PICK='';await salleFetch();paint();}
+      catch(e){this.disabled=false;byId('serr3').textContent=dbMsg(e);}};
+  };
+  let sig='';sallePoll(async()=>{const open=document.activeElement&&document.activeElement.id==='sth';await salleFetch();const S=SALLE_ST,n=S?JSON.stringify({...S,elapsed:0,live:salleLeft()>0}):'x';if(!open&&n!==sig){sig=n;paint();}});
+  const t=setInterval(()=>{const el=$app.querySelector('.big-count');const l=salleLeft();if(el&&l!=null)el.textContent=l;},250);unsubs.push(()=>clearInterval(t));
+}
+function drawQR(el,text){if(!el)return;
+  const draw=()=>{try{const qr=qrcode(0,'M');qr.addData(text);qr.make();el.innerHTML=qr.createSvgTag({cellSize:6,margin:2,scalable:true});}catch(e){}};
+  if(window.qrcode)return draw();
+  const sc=document.createElement('script');sc.src='vendor/qrcode.js';sc.onload=draw;document.head.appendChild(sc);}
+/* ----- Téléphone du joueur ----- */
+function sallePlayer(){
+  $app.innerHTML=`<section class="panel center"><p class="muted">Connexion à la partie ${esc(SALLE.code)}…</p></section>`;
+  const paint=()=>{const S=SALLE_ST;
+    if(!S){$app.innerHTML=`<section class="panel"><p class="bad">Code ${esc(SALLE.code)} inconnu, ou partie terminée.</p><button class="btn" id="sq" type="button">Retour</button></section>`;byId('sq').onclick=salleQuit;return;}
+    if(!S.me){if(byId('sjoin'))return;
+      $app.innerHTML=`<section class="panel"><h2>${esc(S.titre)}</h2><p class="muted">Partie ${S.code} · Choisis ton pseudo pour rejoindre.</p>${salleJoinForm(S.code)}</section><p class="foot"><button class="lnk" id="sq" type="button">Ce n'est pas la bonne partie</button></p>`;
+      bindSalleJoin(false);byId('sq').onclick=salleQuit;return;}
+    const left=salleLeft(),key=S.code+'-'+S.round,J=S.joueurs||[],mine=J.find(j=>j.me)||{},rk=J.findIndex(j=>j.me)+1;
+    if(S.round>0&&left>3&&mine.manche==null&&lsGet('tibac_salle_done','')!==key){
+      lsSet('tibac_salle_done',key);const th=prep(S.theme);
+      playRound({who:S.me.pseudo,label:`${S.titre} · manche ${S.round}`,th,dur:left,jokers:{time:0,hint:1},score:mine.total||0,
+        onFinish:async(found,pts)=>{
+          $app.innerHTML=`<section class="panel center pass"><h3>Manche terminée</h3><p class="big">+${pts}</p><p class="muted">Envoi du score…</p></section>`;
+          try{await q(SB.rpc('salle_score',{p_code:S.code,p_device:deviceId(),p_round:S.round,p_pts:pts,p_found:found.length}));}catch(e){}
+          recordStats(S.theme,found);SUMMARY=false;sallePlayer();}});
+      return;}
+    const roundDone=S.round>0&&(mine.manche!=null||left===0);
+    $app.innerHTML=`<section class="panel center"><small class="muted">${esc(S.titre)} · partie ${S.code}</small>
+      ${S.round===0?`<h2>Tu es dans la partie, ${esc(S.me.pseudo)} !</h2><p class="muted">Regarde le grand écran : l'animateur va lancer la première manche. Garde cette page ouverte.</p>`
+      :roundDone?`<h3>Manche ${S.round}${mine.manche!=null?` : +${mine.manche} pts (${mine.trouve} réponses)`:' : pas de score'}</h3><p class="big">${rk?rk+(rk===1?'er':'e'):'—'}</p><p class="muted">au classement général, avec ${mine.total||0} pts${S.me.equipe?` · équipe ${esc(S.me.equipe)}`:''}</p><p class="foot">Regarde le grand écran pour les réponses. La prochaine manche démarre toute seule ici.</p>`
+      :`<h3>Manche ${S.round} en cours</h3><p class="muted">Tu as rejoint en route : attends la prochaine manche.</p>`}
+      <p class="dots" aria-hidden="true"><span></span><span></span><span></span></p></section>
+      <p class="foot"><button class="lnk" id="sq" type="button">Quitter la partie</button></p>`;
+    byId('sq').onclick=salleQuit;
+  };
+  let sig='';sallePoll(async()=>{if(PLAYING)return;const typing=document.activeElement&&['sps','seq'].includes(document.activeElement.id);await salleFetch();const S=SALLE_ST,n=S?JSON.stringify({...S,elapsed:0,live:salleLeft()>3}):'x';if(!PLAYING&&!typing&&n!==sig){sig=n;paint();}});
+}
+
 /* =================== ADMIN =================== */
 function showAdmin(){
   if(!IS_OWNER){$app.innerHTML=`<section class="panel"><p class="muted">Cet espace est réservé à l'éditrice du jeu.</p></section>`;return;}
   $app.innerHTML=`
   <section class="panel"><h2>Espace admin</h2><p class="muted">Visible uniquement par toi. Les réponses que tu ajoutes ici sont acceptées tout de suite dans toutes les parties.</p></section>
+  <section class="panel"><h3>Objectif : 1 000 joueurs par jour</h3><div id="aobj"><p class="muted">Chargement…</p></div></section>
   <section class="panel"><h3>Signalements à traiter</h3><div id="adm" class="plist"></div></section>
   <section class="panel"><h3>Ajouter une réponse</h3>
     <label class="fld">Thème<select id="at">${activeThemes(null).map(i=>`<option value="${i}">${esc(THEMES[i].t)}${THEMES[i].terr!=='AN'?' ('+esc(TERR_NAME[THEMES[i].terr])+')':''}</option>`).join('')}</select></label>
@@ -1260,7 +1379,7 @@ function showAdmin(){
     <p class="muted" style="font-size:14px">Pour chaque thème : combien de fois chaque réponse est trouvée. Les points suggérés se basent sur ce taux (40 % ou plus : 1 pt ; 10 à 39 % : 2 pts ; moins de 10 % : 3 pts), à partir de ${STAT_MIN} manches jouées.</p>
     <label class="fld">Thème<select id="sth"><option value="">Chargement…</option></select></label>
     <div id="sbox"></div><p class="foot" id="purge"></p></section>`;
-  loadStats();
+  loadObjectif();loadStats();
   let pts=1;
   $app.querySelectorAll('[data-ap]').forEach(b=>b.onclick=()=>{pts=+b.dataset.ap;$app.querySelectorAll('[data-ap]').forEach(x=>x.setAttribute('aria-pressed',x===b));});
   byId('aadd').onclick=async()=>{
@@ -1269,6 +1388,20 @@ function showAdmin(){
     const r=await addExtra(t,a,pts,alias);msg.className=r.ok?'ok':'bad';msg.textContent=r.msg;if(r.ok){byId('aa').value='';byId('av').value='';}
   };
   renderAdmin();
+}
+async function loadObjectif(){
+  const el=byId('aobj');if(!el)return;let S;
+  try{S=await q(SB.rpc('admin_stats'));}catch(e){el.innerHTML=`<p class="bad">${esc(dbMsg(e))}</p>`;return;}
+  const J=S.jours||[],last7=J.filter(x=>x.day>dayBefore(dayBefore(dayBefore(dayBefore(dayBefore(dayBefore(dayBefore(todayKey()))))))));
+  const moy=last7.length?Math.round(last7.reduce((a,x)=>a+x.joueurs,0)/7):0,tot7=last7.reduce((a,x)=>a+x.joueurs,0),mq7=last7.reduce((a,x)=>a+x.mq,0);
+  const pct=v=>tot7?Math.round(v/tot7*100):0,gp7=last7.reduce((a,x)=>a+x.gp,0),gf7=last7.reduce((a,x)=>a+x.gf,0),au7=last7.reduce((a,x)=>a+x.autres,0);
+  el.innerHTML=`<div class="statgrid"><div class="stat"><b>${moy}</b>joueurs par jour (moyenne 7 jours)</div><div class="stat"><b>${Math.min(100,Math.round(moy/10))} %</b>de l'objectif</div>
+    <div class="stat"><b>${S.rappels}</b>rappels activés</div><div class="stat"><b>${S.salles_7j}</b>parties classe/soirée (7 j), ${S.joueurs_salles_7j} joueurs</div></div>
+    <div class="ile" style="margin-top:10px"><div class="bar"><span style="width:${Math.max(1,Math.min(100,moy/10))}%"></span></div></div>
+    <p class="muted" style="font-size:14px">Sur 7 jours : ${tot7} participations au défi · Martinique ${pct(mq7)} % · Guadeloupe ${pct(gp7)} % · Guyane ${pct(gf7)} % · autres et diaspora ${pct(au7)} %.</p>
+    <div class="scroll"><table class="tbl"><thead><tr><th>Jour</th><th class="num">Joueurs</th><th class="num">MQ</th><th class="num">GP</th><th class="num">GF</th><th class="num">Autres</th></tr></thead><tbody>
+    ${J.slice(0,14).map(x=>`<tr><td>${x.day.slice(8,10)}/${x.day.slice(5,7)}</td><td class="num">${x.joueurs}</td><td class="num">${x.mq}</td><td class="num">${x.gp}</td><td class="num">${x.gf}</td><td class="num">${x.autres}</td></tr>`).join('')||'<tr><td colspan="6">Aucun défi joué pour l\'instant.</td></tr>'}</tbody></table></div>
+    <p class="foot" style="text-align:left">Compte : une personne qui joue le défi du jour (avec ou sans compte). ${S.comptes} comptes créés au total.</p>`;
 }
 function cleanAnswer(a){return String(a).replace(/[|,*]/g,' ').replace(/\s+/g,' ').trim().slice(0,40);}
 async function addExtra(t,a,pts,alias,ids){
