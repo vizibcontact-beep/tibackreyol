@@ -348,7 +348,9 @@ function anecBlock(t){
 /* =================== DÉFI : outils =================== */
 function todayKey(){return new Date(Date.now()-4*3600e3).toISOString().slice(0,10);} // heure des Antilles (UTC-4)
 function hashStr(str){let h=2166136261;for(const c of str){h^=c.charCodeAt(0);h=Math.imul(h,16777619);}return h>>>0;}
-function dailyTheme(d){const act=activeThemes(null);return act[hashStr('tibac'+d)%act.length];}
+function dailyTheme(d){if(typeof NOEL_DAILY!=='undefined'&&NOEL_DAILY[d.slice(5)]){const i=THEMES.findIndex(t=>t.t===NOEL_DAILY[d.slice(5)]);if(i>=0)return i;}
+  const act=activeThemes(null).filter(i=>!THEMES[i].noel);return act[hashStr('tibac'+d)%act.length];}
+function isNoelDay(d){return typeof NOEL_DAILY!=='undefined'&&!!NOEL_DAILY[d.slice(5)];}
 function dailyProverb(d){return PROVERBS[hashStr('pwovèb'+d)%PROVERBS.length];}
 
 
@@ -1108,7 +1110,7 @@ function showDaily(){
   $app.innerHTML=`
   <section class="panel">
     <h3>Défi du ${esc(dateFr)}</h3>
-    <div class="theme-card"><h3 style="color:var(--gold)">Thème du jour</h3><h2>${esc(th.title)}</h2><p class="count">${th.answers.length} réponses · 60 secondes · 1 indice · une seule tentative</p></div>
+    ${isNoelDay(d)?`<p class="noel-banner">🎄 Défi spécial Noël ! 🎁</p>`:''}<div class="theme-card"><h3 style="color:var(--gold)">${isNoelDay(d)?'Thème spécial Noël':'Thème du jour'}</h3><h2>${esc(th.title)}</h2><p class="count">${th.answers.length} réponses · 60 secondes · 1 indice · une seule tentative</p></div>
     <div id="dstate"></div>
   </section>
   <section class="panel proverb"><h3>Pwovèb jodi a</h3><p class="pv">${esc(pv[0])}</p><p class="muted">${esc(pv[1])}</p></section>

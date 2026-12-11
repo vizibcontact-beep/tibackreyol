@@ -229,3 +229,4 @@ a.btn{display:inline-block;text-decoration:none;text-align:center}
 .cta .btn{flex:1 1 180px}
 .hp{position:absolute!important;left:-9999px!important;width:1px;height:1px;overflow:hidden}
 input[aria-invalid=true]{border-color:#FF8A7E!important}
+.noel-banner{margin:0;text-align:center;font-weight:900;font-size:18px;padding:10px 14px;border-radius:14px;color:#fff;background:repeating-linear-gradient(135deg,#C0392B 0 18px,#A93226 18px 36px);box-shadow:0 4px 0 rgba(0,0,0,.25)}
